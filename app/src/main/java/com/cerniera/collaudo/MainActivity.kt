@@ -402,11 +402,13 @@ class MainActivity : Activity() {
             // Again once a sheet has finished rising: its rise moves it without a new layout
             override fun run() = write()
             override fun onGlobalLayout() {
-                root.removeCallbacks(this); if (root.isAttachedToWindow) root.postDelayed(this, 900)
+                // A layout that has been drawn over stops recording (the window's observer outlives it)
+                if (!root.isAttachedToWindow) { content.viewTreeObserver.removeOnGlobalLayoutListener(this); return }
+                root.removeCallbacks(this); root.postDelayed(this, 900)
                 write()
             }
             fun write() {
-                if (root.height <= 0) return
+                if (root.height <= 0 || !root.isAttachedToWindow) return
                 fun box(v: View): String { val p = IntArray(2); v.getLocationInWindow(p); return "[${p[0]}, ${p[1]}, ${p[0] + v.width}, ${p[1] + v.height}]" }
                 val inset = root.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())
                 val o = IntArray(2).also { root.getLocationInWindow(it) }
