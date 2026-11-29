@@ -20,6 +20,17 @@ class RulesTest {
         assertTrue(kinds(node(0, Box(0, 200, 1080, 400), tappable = true, text = true)).isEmpty())
     }
 
+    @Test fun aScrimUnderASheetIsNoOverlap() {
+        // A wordless tap target filling the window, with a sheet's row and its Close on top
+        assertTrue(kinds(node(0, window, tappable = true), node(1, Box(0, 1800, 1080, 1960), tappable = true, text = true),
+            node(2, Box(0, 1700, 1080, 1800), tappable = true)).isEmpty())
+    }
+
+    @Test fun twoButtonsOnTopOfEachOtherStillOverlap() {
+        assertEquals(listOf(Kind.OVERLAP to "k0"), kinds(node(0, Box(0, 300, 540, 500), tappable = true, text = true),
+            node(1, Box(100, 300, 640, 500), tappable = true, text = true)))
+    }
+
     @Test fun leavingTheWindowIsCut() {
         assertEquals(listOf(Kind.CUT to "k0"), kinds(node(0, Box(900, 300, 1300, 500))))
     }

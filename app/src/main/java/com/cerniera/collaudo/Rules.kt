@@ -70,6 +70,8 @@ object Rules {
     const val CLIP_SHARE = 0.1f
     const val BAR_SHARE = 1f / 3f
     const val OVERLAP_SHARE = 0.25f
+    /** A wordless tap target covering this much of its window is a scrim, left out of the overlap check. */
+    const val SCRIM_SHARE = 0.9f
 
     fun check(nodes: List<Node>, bars: List<Bar>, screen: Box, density: Float): List<Finding> {
         val out = ArrayList<Finding>()
@@ -112,7 +114,10 @@ object Rules {
             out += Finding(Kind.SMALL, n.key, n.label, n.box, "${dp(n.box.w)} × ${dp(n.box.h)} dp, under ${MIN_TAP_DP.toInt()} dp")
         }
 
-        val taps = nodes.filter { it.tappable && !it.box.empty }
+        // A scrim (29 Nov 2026): a wordless tap target filling its window, laid behind a sheet or panel
+        // so a tap outside closes it. Everything on top of it shares its area by design.
+        fun scrim(n: Node) = !n.hasText && n.box.area >= n.window.area * SCRIM_SHARE
+        val taps = nodes.filter { it.tappable && !it.box.empty && !scrim(it) }
         val related = HashMap<Int, Set<Int>>()
         fun line(n: Node) = related.getOrPut(n.id) { ancestors(n).map { it.id }.toSet() }
         val flagged = HashSet<Int>()
