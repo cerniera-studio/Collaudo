@@ -25,6 +25,7 @@ import com.cerniera.kit.Row
 import com.cerniera.kit.Screen
 import com.cerniera.kit.Sheet
 import com.cerniera.kit.Toggle
+import com.cerniera.kit.Tier
 import com.cerniera.kit.doctrineCard
 import com.cerniera.kit.endValue
 import com.cerniera.kit.eyebrow
@@ -192,11 +193,13 @@ class MainActivity : Activity() {
             probe.walking -> "Walking"
             else -> "Ready"
         }, if (probe == null) Kit.WARN else Kit.MUTED)
+        // Access first, as in every Cerniera app (29 Nov 2026): only while the service is off
+        if (probe == null) screen.section("Access", Tier.ACCESS)
         if (probe == null) screen.add(Card(this).apply {
             row(Row(this@MainActivity, "Switch on the service", "Android asks once. Collaudo reads the screen only during a walk.", endValue("Open  ›", Kit.CHAMPAGNE)) { askService() })
-        }, px(14))
+        })
 
-        screen.section("Walk an app")
+        screen.section("Walk an app", Tier.APP)
         val apps = Card(this)
         val list = candidates()
         if (list.isEmpty()) apps.row(Row(this, "No Cerniera apps found", "Install one from Officina"))
@@ -208,7 +211,7 @@ class MainActivity : Activity() {
         screen.add(apps)
         screen.add(text("Collaudo opens the app and asks for each shape in turn. Tap its pill to take a shape again; hold it to finish. For any other app, add Collaudo's tile to quick settings and tap it with the app in front.", 13f, Kit.MUTED).apply { setPadding(px(4), px(10), px(4), 0) })
 
-        screen.section("Walks")
+        screen.section("Walks", Tier.APP)
         val walks = Card(this)
         if (runs.isEmpty()) walks.row(Row(this, "No walks yet", "Each walk is kept here with its pictures"))
         runs.take(16).forEach { r ->
@@ -217,7 +220,7 @@ class MainActivity : Activity() {
         }
         screen.add(walks)
 
-        screen.section("Workshop")
+        screen.section("Workshop", Tier.APP)
         screen.add(Card(this).apply {
             row(Row(this@MainActivity, "Hand results to Officina", "Officina shows each walk on the app's bench and ticks the matching shape checks",
                 Toggle(this@MainActivity, Handoff.enabled(this@MainActivity)) { Handoff.setEnabled(this@MainActivity, it) }))
@@ -226,6 +229,7 @@ class MainActivity : Activity() {
             })
             if (runs.isNotEmpty()) row(Row(this@MainActivity, "Forget the walks", "Deletes every walk and its pictures from the phone", endValue("›", Kit.CHAMPAGNE)) { forget() })
         })
+        screen.order.at("Doctrine", Tier.NOTES)
         screen.add(doctrineCard(NOTES), px(24))
         screen.add(text("Version " + runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrDefault("?"), 12f, Kit.MUTED).apply { setPadding(px(4), px(16), 0, px(24)) })
 
