@@ -175,7 +175,8 @@ class Probe : AccessibilityService(), Hinge.Listener {
         main.postDelayed({
             if (walk !== w) { capturing = false; return@postDelayed }
             val read = runCatching { read(w.pkg) }.getOrElse { e -> Log.w("Collaudo", "Reading ${w.pkg}", e); null }
-            if (read == null) { capturing = false; pill?.show(); return@postDelayed }
+            // Nothing read: the app is still coming back after the fold or turn (it relaunches). Not a clean frame: try again once it settles.
+            if (read == null || read.nodes.isEmpty()) { capturing = false; quietSince = SystemClock.uptimeMillis(); pill?.show(); return@postDelayed }
             val displayId = appWindows(w.pkg).firstOrNull()?.displayId ?: Display.DEFAULT_DISPLAY
             picture(displayId, attempt = 0) { bmp, why ->
                 io.execute {
