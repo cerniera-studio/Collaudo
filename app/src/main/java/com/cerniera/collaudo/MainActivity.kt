@@ -278,7 +278,7 @@ class MainActivity : Activity() {
         resultsH = (resources.displayMetrics.heightPixels * 0.5f).toInt()
         sheet = Sheet.show(this, run.title, onClose = { if (gen == sheetGen) { sheet = null; sheetScroll = null; resultsBox = null; shownRun = null; opened = false } }) { s ->
             val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            results(run, box, resultsH)
+            results(run, box, resultsH, titled = false)
             s.body.addView(box)
             resultsBox = box; shownRun = run
             parts["results"] = box
@@ -291,7 +291,7 @@ class MainActivity : Activity() {
         val box = resultsBox; val run = shownRun
         if (box == null || run == null) { render(); return }
         box.removeAllViews()
-        results(run, box, resultsH)
+        results(run, box, resultsH, titled = sheet == null)
     }
 
     private fun verdict(r: Run): String = when {
@@ -301,10 +301,10 @@ class MainActivity : Activity() {
     }
 
     /** One walk: its verdict, the five frames as a strip of film, the chosen frame large and what was found in it. */
-    private fun results(run: Run, into: LinearLayout, frameH: Int) {
+    private fun results(run: Run, into: LinearLayout, frameH: Int, titled: Boolean = true) {
         val dir = Runs.dir(this, run.id)
         val pick = shape?.let { run.shot(it) } ?: run.shots.firstOrNull { it.findings.isNotEmpty() } ?: run.shots.firstOrNull()
-        into.addView(text(run.title, 34f, Kit.INK, displayFace = true))
+        if (titled) into.addView(text(run.title, 34f, Kit.INK, displayFace = true))
         into.addView(text("Build ${run.version} · walked ${DAY.format(Date(run.id))}", 13.5f, Kit.MUTED).apply { setPadding(px(2), px(2), 0, 0) })
         into.addView(text(verdict(run), 15f, if (run.faults == 0) Kit.GOOD else Kit.ROSSO, 500).apply { setPadding(px(2), px(10), 0, px(14)) })
 
@@ -398,8 +398,14 @@ class MainActivity : Activity() {
      * boxes in window coordinates, origin where the view starts, and the display's rotation.
      */
     private fun record(root: View, parts: Map<String, View?>, wide: Boolean) {
-        root.viewTreeObserver.addOnGlobalLayoutListener(object : ViewTreeObserver.OnGlobalLayoutListener {
+        val write = object : ViewTreeObserver.OnGlobalLayoutListener, Runnable {
+            // Again once a sheet has finished rising: its rise moves it without a new layout
+            override fun run() = write()
             override fun onGlobalLayout() {
+                root.removeCallbacks(this); if (root.isAttachedToWindow) root.postDelayed(this, 900)
+                write()
+            }
+            fun write() {
                 if (root.height <= 0) return
                 fun box(v: View): String { val p = IntArray(2); v.getLocationInWindow(p); return "[${p[0]}, ${p[1]}, ${p[0] + v.width}, ${p[1] + v.height}]" }
                 val inset = root.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars())
@@ -410,6 +416,7 @@ class MainActivity : Activity() {
                     "\"insets\": [${inset?.left ?: 0}, ${inset?.top ?: 0}, ${inset?.right ?: 0}, ${inset?.bottom ?: 0}], \"chosen\": ${chosen ?: -1}, \"parts\": {$boxes}}"
                 runCatching { java.io.File(filesDir, "layout.json").writeText(json) }
             }
-        })
+        }
+        root.viewTreeObserver.addOnGlobalLayoutListener(write)
     }
 }

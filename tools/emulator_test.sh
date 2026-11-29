@@ -38,7 +38,8 @@ for try in $(seq 1 10); do
   case "$json" in "{"*) break ;; esac
   json=""; sleep 2
 done
-pictures=$(timeout 15 adb shell run-as $PKG sh -c 'ls -l files/runs/*/' 2>/dev/null)
+id=$(echo "$json" | python3 -c "import sys,json;print(json.load(sys.stdin)['id'])" 2>/dev/null)
+pictures=$(timeout 15 adb shell run-as $PKG ls -l files/runs/$id 2>/dev/null)
 echo "$pictures" > pictures.txt
 python3 - "$json" "$pictures" <<'PY' | tee -a walk.txt
 import sys, json
