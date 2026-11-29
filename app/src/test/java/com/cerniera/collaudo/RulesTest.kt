@@ -23,7 +23,7 @@ class RulesTest {
     @Test fun aScrimUnderASheetIsNoOverlap() {
         // A wordless tap target filling the window, with a sheet's row and its Close on top
         assertTrue(kinds(node(0, window, tappable = true), node(1, Box(0, 1800, 1080, 1960), tappable = true, text = true),
-            node(2, Box(0, 1700, 1080, 1800), tappable = true)).isEmpty())
+            node(2, Box(0, 1640, 1080, 1800), tappable = true)).isEmpty())
     }
 
     @Test fun twoButtonsOnTopOfEachOtherStillOverlap() {
