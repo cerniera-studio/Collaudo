@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- A tick on each shape taken, a firmer one as the walk ends -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <queries>
+        <!-- The Cerniera apps on the phone: every one has a launcher icon -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- Which app is the launcher, so the tile never walks the home screen -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+        <!-- Where each walk is handed -->
+        <package android:name="com.cerniera.officina" />
+    </queries>
+
+    <application
+        android:name=".CollaudoApp"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
+        android:theme="@style/Theme.App"
+        android:allowBackup="false">
+
+        <!-- No orientation or size locks: Collaudo fills any window (adaptive quality, Tier 3) -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- The emulator's test page: one of each fault (reached only through a debug extra) -->
+        <activity
+            android:name=".Fixture"
+            android:exported="false" />
+
+        <service
+            android:name=".Probe"
+            android:label="@string/service_label"
+            android:exported="true"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/probe" />
+        </service>
+
+        <service
+            android:name=".Tile"
+            android:label="@string/tile"
+            android:icon="@drawable/ic_tile"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

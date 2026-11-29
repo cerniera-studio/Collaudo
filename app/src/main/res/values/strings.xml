@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Collaudo</string>
+    <string name="tile">Collaudo</string>
+    <string name="service_label">Collaudo</string>
+    <string name="service_summary">Walks the app in front through every shape of the Fold: it reads where each view sits and takes one picture per shape, only while a walk is running. Nothing leaves the phone except the result Collaudo hands to Officina.</string>
+</resources>

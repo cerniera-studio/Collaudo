@@ -1,0 +1,76 @@
+package com.cerniera.collaudo
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RulesTest {
+    private val screen = Box(0, 0, 1080, 2520)
+    private val window = Box(0, 0, 1080, 2520)
+    private val bars = listOf(Bar("status bar", Box(0, 0, 1080, 80)), Bar("navigation bar", Box(0, 2440, 1080, 2520)))
+    private val d = 2.625f // the cover screen's density, about 420 dpi
+
+    private fun node(id: Int, box: Box, parent: Int = -1, tappable: Boolean = false, text: Boolean = false,
+                     laidOut: Pair<Int, Int>? = null, textCut: Pair<Int, Int>? = null, edge: Boolean = false) =
+        Node(id, parent, "k$id", "n$id", box, window, tappable, text, laidOut, textCut, edge)
+
+    private fun kinds(vararg n: Node) = Rules.check(n.toList(), bars, screen, d).map { it.kind to it.key }
+
+    @Test fun cleanRowPasses() {
+        assertTrue(kinds(node(0, Box(0, 200, 1080, 400), tappable = true, text = true)).isEmpty())
+    }
+
+    @Test fun leavingTheWindowIsCut() {
+        assertEquals(listOf(Kind.CUT to "k0"), kinds(node(0, Box(900, 300, 1300, 500))))
+    }
+
+    @Test fun clippedByItsParentIsCut() {
+        // Laid out 200 dp wide, only 100 dp shows
+        assertEquals(listOf(Kind.CUT to "k0"), kinds(node(0, Box(800, 300, 1080, 500), tappable = true, laidOut = 525 to 200)))
+    }
+
+    @Test fun aFewPixelsShortIsNotCut() {
+        assertTrue(kinds(node(0, Box(0, 300, 520, 500), tappable = true, laidOut = 525 to 200)).isEmpty())
+    }
+
+    @Test fun textWhoseEndIsMissingIsCut() {
+        val f = Rules.check(listOf(node(0, Box(0, 300, 1080, 400), text = true, textCut = 40 to 120)), bars, screen, d)
+        assertEquals(Kind.CUT, f.single().kind)
+        assertTrue(f.single().detail.contains("40 of 120"))
+    }
+
+    @Test fun wordsUnderTheStatusBar() {
+        assertEquals(listOf(Kind.BAR to "k0"), kinds(node(0, Box(40, 10, 400, 90), text = true)))
+    }
+
+    @Test fun aBackgroundUnderTheBarIsFine() {
+        assertTrue(kinds(node(0, Box(0, 0, 1080, 600))).isEmpty())
+    }
+
+    @Test fun aSmallTargetIsFlagged() {
+        val f = Rules.check(listOf(node(0, Box(100, 300, 163, 363), tappable = true)), bars, screen, d)
+        assertEquals(Kind.SMALL, f.single().kind)
+        assertEquals("24 × 24 dp, under 48 dp", f.single().detail)
+    }
+
+    @Test fun aSmallToggleInsideItsRowIsForgiven() {
+        assertTrue(kinds(node(0, Box(0, 300, 1080, 500), tappable = true), node(1, Box(900, 360, 1000, 420), parent = 0, tappable = true)).isEmpty())
+    }
+
+    @Test fun twoTargetsOnTopOfEachOther() {
+        val k = kinds(node(0, Box(100, 600, 500, 800), tappable = true), node(1, Box(200, 650, 600, 850), tappable = true))
+        assertEquals(listOf(Kind.OVERLAP to "k0"), k)
+    }
+
+    @Test fun aChildInsideItsParentIsNotAnOverlap() {
+        assertTrue(kinds(node(0, Box(0, 600, 1080, 900), tappable = true), node(1, Box(100, 650, 600, 850), parent = 0, tappable = true)).isEmpty())
+    }
+
+    @Test fun aCutTargetIsNotAlsoCalledSmall() {
+        assertEquals(listOf(Kind.CUT to "k0"), kinds(node(0, Box(1050, 300, 1100, 340), tappable = true)))
+    }
+
+    @Test fun aRowHalfScrolledOutOfItsListIsFine() {
+        assertTrue(kinds(node(0, Box(0, 2300, 1080, 2400), tappable = true, text = true, laidOut = 1080 to 300, textCut = 10 to 40, edge = true)).isEmpty())
+    }
+}

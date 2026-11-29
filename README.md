@@ -1,0 +1,39 @@
+# Collaudo
+
+*The acceptance test and test drive a car gets before it leaves the factory.* Collaudo walks a Cerniera app through every shape the mandate asks for, on the real Fold: the cover and the main screen, each upright and turned, and half-folded. In each shape it takes one picture and flags what is **cut off**, **under a bar**, **too small to tap** or has **taps that overlap**. The result goes to Officina, which shows it on the app's bench and ticks the matching lines of its checklist. A Cerniera app, built to the Bellezza Necessaria mandate on the shared Kit.
+
+## A walk
+
+1. Switch on Collaudo's accessibility service once (Settings › Accessibility › Installed apps › Collaudo). Outside a walk it reads nothing.
+2. In Collaudo, choose an app under **Walk an app**. Collaudo opens it, and a small pill low on the glass asks for each shape in turn: hold the phone that way and keep still; the step fills and the phone ticks.
+3. Tap the pill to take the shape again; hold it to finish early. The walk ends by itself once every shape is taken, and opens its results.
+4. For any other app: add Collaudo's tile to quick settings, then pull down the shade with that app in front and tap the tile.
+
+## What it checks
+
+| Fault | When |
+|---|---|
+| Cut off | A view past its window or the screen; drawn smaller than it was laid out (its parent clips it); text whose last characters aren't on screen (marked "check the end": Android doesn't say a line was ellipsised) |
+| Under a bar | Words or a tap target with more than a third of itself under the status bar, navigation bar or taskbar |
+| Too small to tap | A tap target under 48 dp either way, unless a larger tap target around it catches the near miss |
+| Taps overlap | Two tap targets, neither inside the other, sharing a quarter of the smaller |
+
+The checks are plain Kotlin (`Rules.kt`) with tests run on every build.
+
+## Results
+
+The five frames as a strip of film, the chosen frame large with its faults outlined (rosso: cut off or under a bar; champagne: small or overlapping), and what was found. Choose a fault and the same view is ringed in every other frame where it appears. **The numbers** (boxes, sizes, densities) stay folded until opened. **Share the report** gives plain words to paste into a chat.
+
+## Officina
+
+Each walk of a Cerniera app is handed to Officina (an explicit broadcast with Collaudo's identity shared, Android 14+; nothing leaves the phone). Officina shows it on the app's bench and ticks the lines of the app's `FOLD_CHECKS.md` under a heading containing "Shapes" that name only shapes the walk found clean. Switch it off under Workshop.
+
+## Limits
+
+- A screen an app keeps private (FLAG_SECURE) comes back black.
+- Google Play allows accessibility services only for accessibility tools, so a store release would need another route.
+- The emulator has no hinge, so the emulator test walks four shapes; half-folded is walked on the Fold.
+
+## Get the APK
+
+Every build on main is published as a release with `Collaudo.apk`; branch builds are pre-releases. Officina installs it.
