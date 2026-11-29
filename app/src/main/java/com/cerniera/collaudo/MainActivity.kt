@@ -57,7 +57,7 @@ class MainActivity : Activity() {
         const val OPEN_RUN = "com.cerniera.collaudo.OPEN_RUN"
 
         /** Apps Mechack has retired: never offered. */
-        private val RETIRED = setOf("ferro", "giano", "curva", "ribalta", "finestra", "settimana")
+        private val RETIRED = setOf("ferro", "giano", "curva", "ribalta", "finestra", "settimana", "trafila")
         private val FAMILY = listOf("com.cerniera.", "com.fergusonconsultancy.")
         private val DAY = SimpleDateFormat("d MMM, HH:mm", Locale.UK)
 
