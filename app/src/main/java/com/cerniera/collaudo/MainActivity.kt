@@ -192,9 +192,6 @@ class MainActivity : Activity() {
             probe.walking -> "Walking"
             else -> "Ready"
         }, if (probe == null) Kit.WARN else Kit.MUTED)
-        // How it works (30 Nov 2026): folded, under the name. It used to sit at the foot inside the
-        // doctrine card; the doctrine itself now lives on the studio's site only.
-        screen.add(howItWorks("The film, a walk and what it checks", NOTES), px(18))
         // Access first, as in every Cerniera app (29 Nov 2026): only while the service is off
         if (probe == null) screen.section("Access", Tier.ACCESS)
         if (probe == null) screen.add(Card(this).apply {
@@ -212,6 +209,11 @@ class MainActivity : Activity() {
         }
         screen.add(apps)
         screen.add(text("Collaudo opens the app and asks for each shape in turn. Tap its pill to take a shape again; hold it to finish. For any other app, add Collaudo's tile to quick settings and tap it with the app in front.", 13f, Kit.MUTED).apply { setPadding(px(4), px(10), px(4), 0) })
+
+        // How it works (30 Nov 2026): folded, straight after the list of apps to walk, which must stay
+        // in view in every shape (on the turned cover a row above it pushed it off the screen). It used
+        // to sit at the foot inside the doctrine card; the doctrine itself now lives on the site only.
+        screen.add(howItWorks("The film, a walk and what it checks", NOTES), px(18))
 
         screen.section("Walks", Tier.APP)
         val walks = Card(this)
