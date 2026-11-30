@@ -26,7 +26,6 @@ import com.cerniera.kit.Screen
 import com.cerniera.kit.Sheet
 import com.cerniera.kit.Toggle
 import com.cerniera.kit.Tier
-import com.cerniera.kit.doctrineCard
 import com.cerniera.kit.endValue
 import com.cerniera.kit.eyebrow
 import com.cerniera.kit.primary
@@ -63,9 +62,9 @@ class MainActivity : Activity() {
         private val DAY = SimpleDateFormat("d MMM, HH:mm", Locale.UK)
 
         val NOTES = listOf(
-            "Membrane" to "The five shapes are one strip of film. Choose a fault and the same view is ringed in every other frame where it appears, so one bug reads as one bug, not five.",
-            "Concentrato" to "During a walk the screen holds only the app's name, one instruction and a line of five steps, low on the glass. It steps out of every picture. The findings wait until the walk ends.",
-            "The Giulietta principle" to "Each frame shows only its outlines. Sizes, boxes and densities stay folded under The numbers until you open them.",
+            "One strip of film" to "The five shapes are one strip of film. Choose a fault and the same view is ringed in every other frame where it appears, so one bug reads as one bug, not five.",
+            "While it walks" to "During a walk the screen holds only the app's name, one instruction and a line of five steps, low on the glass. It steps out of every picture. The findings wait until the walk ends.",
+            "The numbers" to "Each frame shows only its outlines. Sizes, boxes and densities stay folded under The numbers until you open them.",
             "What it checks" to "Cut off: a view past its window or the screen, drawn smaller than it was laid out, or text whose end isn't on screen. Under a bar: words or a tap target more than a third under a system bar. Too small to tap: under 48 dp, unless a larger tap target around it catches the near miss. Taps overlap: two tap targets sharing a quarter of the smaller.",
         )
     }
@@ -193,6 +192,9 @@ class MainActivity : Activity() {
             probe.walking -> "Walking"
             else -> "Ready"
         }, if (probe == null) Kit.WARN else Kit.MUTED)
+        // How it works (30 Nov 2026): folded, under the name. It used to sit at the foot inside the
+        // doctrine card; the doctrine itself now lives on the studio's site only.
+        screen.add(howItWorks("The film, a walk and what it checks", NOTES), px(18))
         // Access first, as in every Cerniera app (29 Nov 2026): only while the service is off
         if (probe == null) screen.section("Access", Tier.ACCESS)
         if (probe == null) screen.add(Card(this).apply {
@@ -229,8 +231,6 @@ class MainActivity : Activity() {
             })
             if (runs.isNotEmpty()) row(Row(this@MainActivity, "Forget the walks", "Deletes every walk and its pictures from the phone", endValue("›", Kit.CHAMPAGNE)) { forget() })
         })
-        screen.order.at("Doctrine", Tier.NOTES)
-        screen.add(doctrineCard(NOTES), px(24))
         screen.add(text("Version " + runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrDefault("?"), 12f, Kit.MUTED).apply { setPadding(px(4), px(16), 0, px(24)) })
 
         left = screen.root
@@ -426,3 +426,13 @@ class MainActivity : Activity() {
         root.viewTreeObserver.addOnGlobalLayoutListener(write)
     }
 }
+
+/** How it works (30 Nov 2026): a folded card of plain notes, near the top of the page. */
+fun android.content.Context.howItWorks(sub: String, notes: List<Pair<String, String>>): android.view.View =
+    com.cerniera.kit.Fold(this, "How it works", sub).apply {
+        val ctx = this@howItWorks
+        notes.forEachIndexed { i, (name, words) ->
+            body.addView(ctx.text(name, 15f, Kit.INK, 500), android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.px(if (i == 0) 2 else 14) })
+            body.addView(ctx.text(words, 13.5f, Kit.MUTED, 400), android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.px(3) })
+        }
+    }
