@@ -44,10 +44,13 @@
             android:name=".Fixture"
             android:exported="false" />
 
-        <!-- Fino in fondo's test page: a long list with two faults far down (debug extra only) -->
+        <!-- Fino in fondo's test page: a long list with two faults far down (debug extra only). It keeps
+             itself through shape changes, as the Cerniera apps do: relaunched by every change, it kept
+             relaunching on the emulator's resized main screen and its list could never be read through. -->
         <activity
             android:name=".FixtureLong"
-            android:exported="false" />
+            android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode" />
 
         <service
             android:name=".Probe"
