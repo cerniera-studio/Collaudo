@@ -474,10 +474,18 @@ class Probe : AccessibilityService(), Hinge.Listener {
         val handles = HashMap<String, AccessibilityNodeInfo>()
         val seen = HashMap<String, Int>()
         var texts = 0; var sizes = 0
-        for (win in all.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }) {
-            val root = win.root ?: continue
-            if (root.packageName?.toString() != pkg) continue
-            val wr = Rect().also { win.getBoundsInScreen(it) }
+        // The app's windows and their roots. Just after a relaunch the window list can hold the app's
+        // window without its views for a while (seen on the emulator's main screen, 10 Dec 2026), while
+        // the active window's root is already there: then that root is read, in its own window's bounds.
+        val roots = all.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.mapNotNull { win ->
+            val root = win.root?.takeIf { it.packageName?.toString() == pkg } ?: return@mapNotNull null
+            root to Rect().also { win.getBoundsInScreen(it) }
+        }.ifEmpty {
+            listOfNotNull(rootInActiveWindow?.takeIf { it.packageName?.toString() == pkg }?.let { root ->
+                root to (root.window?.let { w -> Rect().also { w.getBoundsInScreen(it) } }?.takeIf { !it.isEmpty } ?: Rect(0, 0, p.x, p.y))
+            })
+        }
+        for ((root, wr) in roots) {
             val window = Box(wr.left, wr.top, wr.right, wr.bottom)
             fun visit(n: AccessibilityNodeInfo, parent: Int, depth: Int, scroller: Box?, scrollerKey: String?, across: Boolean) {
                 if (nodes.size >= 500 || depth > 48 || !n.isVisibleToUser) return
