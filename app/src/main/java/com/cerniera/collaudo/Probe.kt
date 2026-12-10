@@ -260,10 +260,18 @@ class Probe : AccessibilityService(), Hinge.Listener {
     }
 
     /** One screenful further down [list]; [n] screenfuls of it read so far, [before] what the last one held. */
-    private fun forward(d: Reading, list: Fondo.Scroller, handle: AccessibilityNodeInfo, n: Int, before: Set<String>) {
+    private fun forward(d: Reading, list: Fondo.Scroller, handle: AccessibilityNodeInfo, n: Int, before: Set<String>, renewed: Boolean = false) {
         if (walk !== d.w) return
         if (!still(d)) return back(d, list, handle, n)
         if (n >= Fondo.MAX_SCREENS) { d.stopped = d.stopped ?: "Stopped after ${Fondo.MAX_SCREENS} screenfuls of one list"; return back(d, list, handle, n) }
+        // The view the list was read from may be gone: an app relaunched by a fold or a resize can still
+        // be drawing its first view tree when the shape is read at rest. Then find the list again by key.
+        if (!renewed && !runCatching { handle.refresh() }.getOrDefault(false)) {
+            val r = runCatching { read(d.w.pkg) }.getOrNull()
+            val again = r?.lists?.firstOrNull { it.key == list.key }
+            val h = again?.let { r.handles[it.key] }
+            return if (again != null && h != null && n < Fondo.MAX_SCREENS) forward(d, again, h, n, before, renewed = true) else back(d, list, handle, n)
+        }
         val moved = runCatching { handle.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) }.getOrDefault(false)
         if (!moved) return back(d, list, handle, n)
         settle(d) {
