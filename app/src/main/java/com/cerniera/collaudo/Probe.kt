@@ -54,6 +54,8 @@ class Probe : AccessibilityService(), Hinge.Listener {
         /** After a scroll lower down a list: read once nothing has moved for this long, or after the longest wait. */
         const val READ_QUIET_MS = 300L
         const val READ_MAX_MS = 2000L
+        /** Settles to wait for an app that has stepped out of front (relaunching) before reading stops. */
+        const val AWAY_TRIES = 4
         /** The longest side of a kept picture, in px. */
         const val PICTURE_PX = 1440
 
@@ -228,6 +230,8 @@ class Probe : AccessibilityService(), Hinge.Listener {
         var lists = 0
         var stopped: String? = null
         var interrupted = false
+        /** Times in a row the app wasn't in front: a fold or resize relaunches it, so it is gone for a moment. */
+        var away = 0
     }
 
     /** Debug builds: what reading lower down did, step by step, in files/fondo-trace.txt for the emulator test. */
@@ -236,12 +240,18 @@ class Probe : AccessibilityService(), Hinge.Listener {
         runCatching { File(filesDir, "fondo-trace.txt").appendText("${d.s.key}: $line\n") }
     }
 
-    /** Still the same walk, the same shape, the app in front. Says why not, and stops reading, otherwise. */
-    private fun still(d: Reading): Boolean {
+    /**
+     * Still the same walk, the same shape, the app in front. Says why not, and stops reading, otherwise.
+     * An app out of front is waited for ([AWAY_TRIES] settles) before giving up: [wait] runs then instead.
+     */
+    private fun still(d: Reading, wait: (() -> Unit)? = null): Boolean {
         if (walk !== d.w) return false
+        val front = inFront(d.w.pkg)
+        if (front) d.away = 0
         val why = when {
             currentShape() != d.s -> "Stopped reading lower down: the phone changed shape"
-            !inFront(d.w.pkg) -> "Stopped reading lower down: ${d.w.title} left the front"
+            !front && wait != null && d.away < AWAY_TRIES -> { d.away++; settle(d, scrolling = false, then = wait); return false }
+            !front -> "Stopped reading lower down: ${d.w.title} left the front"
             else -> return true
         }
         if (d.stopped == null) d.stopped = why
@@ -257,10 +267,16 @@ class Probe : AccessibilityService(), Hinge.Listener {
 
     private fun nextList(d: Reading) {
         if (walk !== d.w) return
-        var list = d.queue.removeFirstOrNull()
-        var handle = list?.let { d.handles[it.key] }
-        while (list != null && handle == null) { list = d.queue.removeFirstOrNull(); handle = list?.let { d.handles[it.key] } }
-        if (list == null || handle == null || !still(d)) {
+        var next = d.queue.removeFirstOrNull()
+        while (next != null && d.handles[next.key] == null) next = d.queue.removeFirstOrNull()
+        val list = next
+        val handle = list?.let { d.handles[it.key] }
+        if (list != null && handle != null && !d.interrupted) {
+            val ok = still(d) { d.queue.addFirst(list); nextList(d) }
+            // Waiting for the app to come back to the front, or the walk has ended
+            if (!ok && !d.interrupted) return
+        }
+        if (list == null || handle == null || d.interrupted) {
             val shot = d.rest.copy(findings = d.found, pages = d.pages, lower = Lower(d.screens, d.lists, d.stopped, d.interrupted))
             return taken(d.w, d.s, shot)
         }
@@ -272,7 +288,7 @@ class Probe : AccessibilityService(), Hinge.Listener {
     /** One screenful further down [list]; [n] screenfuls of it read so far, [before] what the last one held. */
     private fun forward(d: Reading, list: Fondo.Scroller, handle: AccessibilityNodeInfo, n: Int, before: Set<String>, renewed: Boolean = false) {
         if (walk !== d.w) return
-        if (!still(d)) return back(d, list, handle, n)
+        if (!still(d) { forward(d, list, handle, n, before, renewed) }) { if (d.interrupted) back(d, list, handle, n); return }
         if (n >= Fondo.MAX_SCREENS) { d.stopped = d.stopped ?: "Stopped after ${Fondo.MAX_SCREENS} screenfuls of one list"; return back(d, list, handle, n) }
         // The view the list was read from may be gone: an app relaunched by a fold or a resize can still
         // be drawing its first view tree when the shape is read at rest. Then find the list again by key.
