@@ -62,8 +62,10 @@ class Pill(private val s: AccessibilityService, private val app: String, private
 
     fun remove() { if (added) runCatching { wm.removeView(root) }; added = false }
 
-    fun update(done: Set<Shape>, now: Shape, front: Boolean, missing: List<Shape>) {
+    /** [reading]: Fino in fondo is scrolling the shape's lists to their ends; the phone must stay as it is. */
+    fun update(done: Set<Shape>, now: Shape, front: Boolean, missing: List<Shape>, reading: Boolean = false) {
         ask.text = when {
+            reading -> "Hold still: reading to the end"
             missing.isEmpty() -> "Done"
             !front -> "Bring $app to the front"
             now !in done -> "Hold still: ${now.title.lowercase()}"

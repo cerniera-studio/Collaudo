@@ -40,7 +40,25 @@ data class Shot(
     /** Where each view sat, by key, so a fault can be found again in the other shapes (Membrane). */
     val places: Map<String, Box>,
     val note: String? = null,
-)
+    /** Fino in fondo: the screenfuls lower down that held something new, each with its picture. */
+    val pages: List<Page> = emptyList(),
+    /** How far down the lists were read in this shape, or null when they weren't (an older walk, or switched off). */
+    val lower: Lower? = null,
+) {
+    fun picture(page: Int) = if (page == 0) picture else pages.firstOrNull { it.n == page }?.picture
+    fun places(page: Int) = if (page == 0) places else pages.firstOrNull { it.n == page }?.places.orEmpty()
+    fun findings(page: Int) = findings.filter { it.page == page }
+}
+
+/** One screenful lower down a list, kept because something new was found on it. */
+data class Page(val n: Int, val picture: String?, val places: Map<String, Box>, val list: String)
+
+/**
+ * Fino in fondo (10 Dec 2026): every list in the shape scrolled to its end, a screenful at a time.
+ * [screens] counts every screenful read, the one at rest included; [stopped] says why reading ended
+ * early, and [interrupted] that the shape wasn't read to the end (the phone was turned, the app left).
+ */
+data class Lower(val screens: Int, val lists: Int, val stopped: String? = null, val interrupted: Boolean = false)
 
 /** A walk of one app through the shapes. */
 data class Run(
@@ -55,8 +73,8 @@ data class Run(
 ) {
     val faults get() = shots.sumOf { it.findings.size }
     fun shot(s: Shape) = shots.firstOrNull { it.shape == s }
-    /** Shapes walked with nothing found. */
-    val clean get() = shots.filter { it.findings.isEmpty() && it.picture != null }.map { it.shape }
+    /** Shapes walked with nothing found, read to the end of every list where that was asked. */
+    val clean get() = shots.filter { it.findings.isEmpty() && it.picture != null && it.lower?.interrupted != true }.map { it.shape }
 }
 
 /** Walks kept on the phone, newest first: one folder each, run.json and a picture per shape. */
@@ -86,6 +104,9 @@ object Runs {
     private fun box(b: Box) = JSONArray().put(b.l).put(b.t).put(b.r).put(b.b)
     private fun box(a: JSONArray) = Box(a.getInt(0), a.getInt(1), a.getInt(2), a.getInt(3))
 
+    private fun places(m: Map<String, Box>) = JSONObject().apply { m.forEach { (k, b) -> put(k, box(b)) } }
+    private fun places(p: JSONObject?) = p?.let { o -> o.keys().asSequence().associateWith { box(o.getJSONArray(it)) } }.orEmpty()
+
     fun write(r: Run): JSONObject = JSONObject()
         .put("id", r.id).put("package", r.pkg).put("title", r.title).put("version", r.version).put("versionName", r.versionName ?: "")
         .put("missed", JSONObject().apply { r.missed.forEach { (s, why) -> put(s.key, why) } })
@@ -94,9 +115,13 @@ object Runs {
                 put(JSONObject().put("shape", s.shape.key).put("picture", s.picture ?: "").put("w", s.screenW).put("h", s.screenH)
                     .put("density", s.density.toDouble()).put("note", s.note ?: "")
                     .put("findings", JSONArray().apply {
-                        s.findings.forEach { f -> put(JSONObject().put("kind", f.kind.name).put("key", f.key).put("label", f.label).put("box", box(f.box)).put("detail", f.detail)) }
+                        s.findings.forEach { f -> put(JSONObject().put("kind", f.kind.name).put("key", f.key).put("label", f.label).put("box", box(f.box)).put("detail", f.detail).put("page", f.page)) }
                     })
-                    .put("places", JSONObject().apply { s.places.forEach { (k, b) -> put(k, box(b)) } }))
+                    .put("places", places(s.places))
+                    .put("pages", JSONArray().apply {
+                        s.pages.forEach { p -> put(JSONObject().put("n", p.n).put("picture", p.picture ?: "").put("list", p.list).put("places", places(p.places))) }
+                    })
+                    .apply { s.lower?.let { l -> put("lower", JSONObject().put("screens", l.screens).put("lists", l.lists).put("stopped", l.stopped ?: "").put("interrupted", l.interrupted)) } })
             }
         })
 
@@ -109,11 +134,15 @@ object Runs {
                 val fs = s.getJSONArray("findings").let { fa ->
                     (0 until fa.length()).map { j ->
                         val f = fa.getJSONObject(j)
-                        Finding(Kind.of(f.getString("kind")), f.getString("key"), f.getString("label"), box(f.getJSONArray("box")), f.getString("detail"))
+                        Finding(Kind.of(f.getString("kind")), f.getString("key"), f.getString("label"), box(f.getJSONArray("box")), f.getString("detail"), f.optInt("page", 0))
                     }
                 }
-                val places = s.optJSONObject("places")?.let { p -> p.keys().asSequence().associateWith { box(p.getJSONArray(it)) } }.orEmpty()
-                Shot(shape, s.optString("picture").ifBlank { null }, s.getInt("w"), s.getInt("h"), s.getDouble("density").toFloat(), fs, places, s.optString("note").ifBlank { null })
+                val pages = s.optJSONArray("pages")?.let { pa ->
+                    (0 until pa.length()).map { j -> pa.getJSONObject(j).let { p -> Page(p.getInt("n"), p.optString("picture").ifBlank { null }, places(p.optJSONObject("places")), p.optString("list")) } }
+                }.orEmpty()
+                val lower = s.optJSONObject("lower")?.let { l -> Lower(l.getInt("screens"), l.getInt("lists"), l.optString("stopped").ifBlank { null }, l.optBoolean("interrupted")) }
+                Shot(shape, s.optString("picture").ifBlank { null }, s.getInt("w"), s.getInt("h"), s.getDouble("density").toFloat(), fs,
+                    places(s.optJSONObject("places")), s.optString("note").ifBlank { null }, pages, lower)
             }
         }
         val missed = o.optJSONObject("missed")?.let { m -> m.keys().asSequence().mapNotNull { k -> Shape.byKey(k)?.let { it to m.getString(k) } }.toMap() }.orEmpty()

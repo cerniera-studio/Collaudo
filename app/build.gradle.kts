@@ -57,4 +57,6 @@ dependencies {
     // Cerniera's Kit: colours, type, controls and crash reports, shared by the family
     implementation(project(":kit"))
     testImplementation("junit:junit:4.13.2")
+    // The real org.json for the walk-file tests (Android's own is only stubs on the build machine)
+    testImplementation("org.json:json:20240303")
 }

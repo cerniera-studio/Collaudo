@@ -24,7 +24,12 @@ import android.view.accessibility.AccessibilityWindowInfo
 import com.cerniera.kit.Hinge
 import com.cerniera.kit.Kit
 import java.io.File
+
 import java.util.concurrent.Executors
+
+/** Fino in fondo is on unless switched off in Collaudo's Workshop. */
+fun toTheEnd(c: android.content.Context) = c.getSharedPreferences("collaudo", android.content.Context.MODE_PRIVATE).getBoolean("to-the-end", true)
+fun setToTheEnd(c: android.content.Context, on: Boolean) = c.getSharedPreferences("collaudo", android.content.Context.MODE_PRIVATE).edit().putBoolean("to-the-end", on).apply()
 
 /**
  * Collaudo's accessibility service. Idle until a walk begins: then it follows the app under test
@@ -46,6 +51,14 @@ class Probe : AccessibilityService(), Hinge.Listener {
         const val TURN_MS = 900L
         /** A walk with nothing new for this long ends by itself. */
         const val IDLE_MS = 10 * 60_000L
+        /** After a scroll lower down a list: read once nothing has moved for this long, or after the longest wait. */
+        const val READ_QUIET_MS = 300L
+        const val READ_MAX_MS = 2000L
+        /** Settles to wait for an app that has stepped out of front (relaunching) before reading stops. */
+        const val AWAY_TRIES = 4
+        /** Times a shape is taken again when the app relaunches during its reading. */
+        const val RETAKES = 3
+        const val STALE_TRIES = 6
         /** The longest side of a kept picture, in px. */
         const val PICTURE_PX = 1440
 
@@ -58,6 +71,8 @@ class Probe : AccessibilityService(), Hinge.Listener {
     private class Walk(val pkg: String, val title: String, val version: Long, val versionName: String?) {
         val id = System.currentTimeMillis()
         val shots = LinkedHashMap<Shape, Shot>()
+        /** Fino in fondo: shapes taken again because the app relaunched while its lists were read. */
+        val retakes = HashMap<Shape, Int>()
         var lastNew = SystemClock.uptimeMillis()
     }
 
@@ -70,6 +85,12 @@ class Probe : AccessibilityService(), Hinge.Listener {
     private var shapeAt = 0L
     private var quietSince = 0L
     private var capturing = false
+    /** Reads in a row that came mid-relaunch: after [STALE_TRIES] the frame is taken as it is. */
+    private var staleTries = 0
+    /** Fino in fondo: reading lower down the lists of the shape just taken. */
+    private var reading = false
+    /** When the app under test last reported a list scrolling. */
+    private var scrolledAt = 0L
     /** One shape to take again when the pill is tapped. */
     private var again = false
 
@@ -93,6 +114,7 @@ class Probe : AccessibilityService(), Hinge.Listener {
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         val w = walk ?: return
         if (e.packageName?.toString() == w.pkg || e.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) quietSince = SystemClock.uptimeMillis()
+        if (e.packageName?.toString() == w.pkg && e.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) scrolledAt = SystemClock.uptimeMillis()
     }
 
     override fun onConfigurationChanged(c: Configuration) {
@@ -113,7 +135,7 @@ class Probe : AccessibilityService(), Hinge.Listener {
         walk = Walk(pkg, title, info?.longVersionCode ?: 0L, info?.versionName)
         listen(true)
         hinge = Hinge(this, this).also { it.start() }
-        shape = null; quietSince = SystemClock.uptimeMillis(); capturing = false; again = false
+        shape = null; quietSince = SystemClock.uptimeMillis(); capturing = false; reading = false; again = false
         pill = Pill(this, title, onTap = { again = true; shapeAt = 0L }, onHold = { end(save = true) }).also { it.show() }
         main.post(ticker)
     }
@@ -131,7 +153,7 @@ class Probe : AccessibilityService(), Hinge.Listener {
         val s = currentShape()
         if (s != shape) { shape = s; shapeAt = now; quietSince = now }
         val front = inFront(w.pkg)
-        pill?.update(w.shots.keys, s, front, missing(w))
+        pill?.update(w.shots.keys, s, front, missing(w), reading)
         if (capturing) return
         if (now - w.lastNew > IDLE_MS) { end(save = true); return }
         val settled = now - shapeAt > TURN_MS && (now - quietSince > QUIET_MS || now - shapeAt > MOVING_MS)
@@ -170,13 +192,21 @@ class Probe : AccessibilityService(), Hinge.Listener {
 
     private fun capture(w: Walk, s: Shape) {
         capturing = true
+        trace(s, "taking the shape at rest")
         // The pill steps out of the picture
         pill?.hide()
         main.postDelayed({
             if (walk !== w) { capturing = false; return@postDelayed }
-            val read = runCatching { read(w.pkg) }.getOrElse { e -> Log.w("Collaudo", "Reading ${w.pkg}", e); null }
-            // Nothing read: the app is still coming back after the fold or turn (it relaunches). Not a clean frame: try again once it settles.
-            if (read == null || read.nodes.isEmpty()) { capturing = false; quietSince = SystemClock.uptimeMillis(); pill?.show(); return@postDelayed }
+            val read = runCatching { read(w.pkg) }.getOrElse { e -> Log.w("Collaudo", "Reading ${w.pkg}", e); trace(s, "reading failed: $e"); null }
+            if (read != null && read.nodes.isEmpty()) trace(s, "nothing read: ${appWindows(w.pkg).size} windows of the app, ${runCatching { windows.size }.getOrDefault(-1)} in all, front ${inFront(w.pkg)}")
+            // Nothing read, or read mid-relaunch: the app is still coming back after the fold, turn or resize. Not a clean frame: try again once it settles.
+            val stale = read != null && read.stale && staleTries < STALE_TRIES
+            if (read != null && read.stale) {
+                staleTries++
+                val root = read.nodes.firstOrNull { it.parent == -1 && !it.window.contains(it.box, 2) }
+                trace(s, "read mid-relaunch ($staleTries): root ${root?.box} in window ${root?.window}" + if (stale) "" else "; taken as it is")
+            } else staleTries = 0
+            if (read == null || read.nodes.isEmpty() || stale) { capturing = false; quietSince = SystemClock.uptimeMillis(); pill?.show(); return@postDelayed }
             val displayId = appWindows(w.pkg).firstOrNull()?.displayId ?: Display.DEFAULT_DISPLAY
             picture(displayId, attempt = 0) { bmp, why ->
                 io.execute {
@@ -185,15 +215,203 @@ class Probe : AccessibilityService(), Hinge.Listener {
                         read.places, why)
                     main.post {
                         if (walk !== w) return@post
-                        w.shots[s] = shot; w.lastNew = SystemClock.uptimeMillis()
-                        capturing = false
                         pill?.show()
-                        buzz(VibrationEffect.EFFECT_TICK)
-                        if (missing(w).isEmpty()) end(save = true)
+                        val lists = Fondo.order(read.lists)
+                        if (toTheEnd(this) && lists.isNotEmpty()) lower(Reading(w, s, shot, read.nodes, ArrayDeque(lists), read.handles)) else taken(w, s, shot)
                     }
                 }
             }
         }, 260)
+    }
+
+    /** The shape is done: its frame joins the walk. */
+    private fun taken(w: Walk, s: Shape, shot: Shot) {
+        if (walk !== w) return
+        w.shots[s] = shot; w.lastNew = SystemClock.uptimeMillis()
+        capturing = false; reading = false
+        pill?.show()
+        buzz(VibrationEffect.EFFECT_TICK)
+        if (missing(w).isEmpty()) end(save = true)
+    }
+
+    // ---- Fino in fondo: every list to the end ------------------------------------------------
+
+    /** One shape being read lower down. */
+    private inner class Reading(val w: Walk, val s: Shape, val rest: Shot, val restNodes: List<Node>, val queue: ArrayDeque<Fondo.Scroller>, val handles: Map<String, AccessibilityNodeInfo>) {
+        val seen = HashSet<String>().also { Fondo.remember(rest.findings, it) }
+        val found = ArrayList(rest.findings)
+        val pages = ArrayList<Page>()
+        var screens = 1
+        var lists = 0
+        var stopped: String? = null
+        var interrupted = false
+        /** Times in a row the app wasn't in front: a fold or resize relaunches it, so it is gone for a moment. */
+        var away = 0
+    }
+
+    /** Debug builds: what reading lower down did, step by step, in files/fondo-trace.txt for the emulator test. */
+    private fun trace(d: Reading, line: String) = trace(d.s, line)
+
+    private fun trace(s: Shape, line: String) {
+        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) return
+        runCatching {
+            val f = File(filesDir, "fondo-trace.txt")
+            // Every build Officina installs is a debug build: kept small on the phone
+            if (f.length() > 64_000) f.delete()
+            f.appendText("${s.key}: $line\n")
+        }
+    }
+
+    /**
+     * Still the same walk, the same shape, the app in front. Says why not, and stops reading, otherwise.
+     * An app out of front is waited for ([AWAY_TRIES] settles) before giving up: [wait] runs then instead.
+     */
+    private fun still(d: Reading, wait: (() -> Unit)? = null): Boolean {
+        if (walk !== d.w) return false
+        val front = inFront(d.w.pkg)
+        if (front) d.away = 0
+        val why = when {
+            currentShape() != d.s -> "Stopped reading lower down: the phone changed shape"
+            !front && wait != null && d.away < AWAY_TRIES -> { d.away++; settle(d, scrolling = false, then = wait); return false }
+            !front -> "Stopped reading lower down: ${d.w.title} left the front"
+            else -> return true
+        }
+        if (d.stopped == null) d.stopped = why
+        d.interrupted = true
+        return false
+    }
+
+    private fun lower(d: Reading) {
+        reading = true
+        pill?.update(d.w.shots.keys, d.s, true, missing(d.w), reading = true)
+        nextList(d)
+    }
+
+    private fun nextList(d: Reading) {
+        if (walk !== d.w) return
+        var next = d.queue.removeFirstOrNull()
+        while (next != null && d.handles[next.key] == null) next = d.queue.removeFirstOrNull()
+        val list = next
+        val handle = list?.let { d.handles[it.key] }
+        if (list != null && handle != null && !d.interrupted) {
+            val ok = still(d) { d.queue.addFirst(list); nextList(d) }
+            // Waiting for the app to come back to the front, or the walk has ended
+            if (!ok && !d.interrupted) return
+        }
+        if (list == null || handle == null || d.interrupted) {
+            val shot = d.rest.copy(findings = d.found, pages = d.pages, lower = Lower(d.screens, d.lists, d.stopped, d.interrupted))
+            return taken(d.w, d.s, shot)
+        }
+        d.lists++
+        trace(d, "list ${list.key} at ${list.box}, ${Fondo.inView(d.restNodes, list.box).size} views at rest")
+        forward(d, list, handle, 0, Fondo.inView(d.restNodes, list.box))
+    }
+
+    /** One screenful further down [list]; [n] screenfuls of it read so far, [before] what the last one held. */
+    private fun forward(d: Reading, list: Fondo.Scroller, handle: AccessibilityNodeInfo, n: Int, before: Set<String>, renewed: Boolean = false) {
+        if (walk !== d.w) return
+        if (!still(d) { forward(d, list, handle, n, before, renewed) }) { if (d.interrupted) back(d, list, handle, n); return }
+        if (n >= Fondo.MAX_SCREENS) { d.stopped = d.stopped ?: "Stopped after ${Fondo.MAX_SCREENS} screenfuls of one list"; return back(d, list, handle, n) }
+        // The view the list was read from may be gone: an app relaunched by a fold or a resize can still
+        // be drawing its first view tree when the shape is read at rest. Then find the list again by key.
+        if (!renewed && !runCatching { handle.refresh() }.getOrDefault(false)) {
+            // The app relaunched since the shape was read at rest (a fold, a resize), so that frame is of
+            // views that are gone: the whole shape is taken again once the app settles, a few times at most
+            val times = d.w.retakes[d.s] ?: 0
+            if (times < RETAKES) {
+                trace(d, "screenful $n: the list's view had gone; the shape is taken again")
+                d.w.retakes[d.s] = times + 1
+                capturing = false; reading = false
+                val now = SystemClock.uptimeMillis(); shapeAt = now; quietSince = now
+                pill?.show()
+                return
+            }
+            // Let the relaunch finish first
+            settle(d, scrolling = false) {
+                val r = runCatching { read(d.w.pkg) }.getOrNull()
+                val again = r?.lists?.firstOrNull { it.key == list.key }
+                val h = again?.let { r.handles[it.key] }
+                trace(d, "screenful $n: the list's view had gone; found again: ${again != null && h != null}")
+                if (again != null && h != null) forward(d, again, h, n, Fondo.inView(r.nodes, again.box), renewed = true) else back(d, list, handle, n)
+            }
+            return
+        }
+        val moved = runCatching { handle.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) }.getOrDefault(false)
+        if (!moved) { trace(d, "screenful $n: it scrolls no further"); return back(d, list, handle, n) }
+        settle(d, scrolling = true) {
+            val r = runCatching { read(d.w.pkg) }.getOrNull() ?: return@settle back(d, list, handle, n + 1)
+            // The row cut by the list's top edge, brought fully into view so no row falls between two screenfuls
+            val lead = Fondo.lead(r.edges, r.lists.firstOrNull { it.key == list.key } ?: list)
+            val shown = lead != null && runCatching {
+                r.handles[lead.key]?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
+            }.getOrNull() == true
+            if (!shown) screenful(d, list, handle, n + 1, r, null, before)
+            else settle(d, scrolling = true) { screenful(d, list, handle, n + 1, runCatching { read(d.w.pkg) }.getOrNull() ?: r, lead?.key, before) }
+        }
+    }
+
+    /** Checks one screenful lower down; keeps a picture of it only if something new was found there. */
+    private fun screenful(d: Reading, was: Fondo.Scroller, handle: AccessibilityNodeInfo, n: Int, r: Read, whole: String?, before: Set<String>, tries: Int = 0) {
+        if (walk !== d.w) return
+        // Turned or left while the list scrolled: this screenful belongs to no shape
+        if (!still(d)) return back(d, was, handle, n)
+        // Where the list is now: its window can still be settling (a taskbar's inset arriving late)
+        val list = r.lists.firstOrNull { it.key == was.key } ?: was
+        val now = Fondo.inView(r.nodes, list.box)
+        trace(d, "screenful $n: list at ${list.box}, ${now.size} views, ${if (now == before) "the same as before" else "moved"}, ${r.edges.size} at edges, whole ${whole ?: "none"}")
+        // Nothing new in the list: read once more after a pause (a slow scroll, an app still relaunching); still nothing, it's the end
+        if (now == before || now.isEmpty() || r.stale) {
+            if (tries >= 1) return back(d, list, handle, n)
+            return settle(d, scrolling = false) { screenful(d, list, handle, n, runCatching { read(d.w.pkg) }.getOrNull() ?: r, whole, before, tries + 1) }
+        }
+        val page = d.screens++
+        val nodes = whole?.let { Fondo.whole(r.nodes, it) } ?: r.nodes
+        val fresh = Fondo.fresh(Rules.check(nodes, r.bars, r.screen, r.density), d.seen, page)
+        if (fresh.isEmpty()) return forward(d, list, handle, n, now)
+        pill?.hide()
+        main.postDelayed({
+            if (walk !== d.w) return@postDelayed
+            val displayId = appWindows(d.w.pkg).firstOrNull()?.displayId ?: Display.DEFAULT_DISPLAY
+            picture(displayId, attempt = 0) { bmp, _ ->
+                io.execute {
+                    val name = bmp?.let { b -> "${d.s.key}-$page.jpg".also { save(b, File(Runs.dir(this, d.w.id), it)) } }
+                    main.post {
+                        if (walk !== d.w) return@post
+                        pill?.show()
+                        d.pages += Page(page, name, r.places, list.key.substringAfterLast('/'))
+                        d.found += fresh
+                        forward(d, list, handle, n, now)
+                    }
+                }
+            }
+        }, 260)
+    }
+
+    /** Back to the top of [list], so the next shape starts at rest, then the next list. */
+    private fun back(d: Reading, list: Fondo.Scroller, handle: AccessibilityNodeInfo, n: Int, left: Int = n * 2 + 4) {
+        if (walk !== d.w) return
+        val moved = left > 0 && runCatching { handle.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) }.getOrDefault(false)
+        if (moved) main.postDelayed({ back(d, list, handle, n, left - 1) }, 160)
+        else settle(d, scrolling = false) { nextList(d) }
+    }
+
+    /**
+     * Waits for the app to stop moving: after a scroll, until the list has reported scrolling and then
+     * been quiet a moment (a smooth scroll takes a few hundred ms); otherwise a quiet moment. At most
+     * [READ_MAX_MS] either way, for apps that never go quiet or lists that report nothing.
+     */
+    private fun settle(d: Reading, scrolling: Boolean, then: () -> Unit) {
+        val start = SystemClock.uptimeMillis()
+        quietSince = start
+        val tick = object : Runnable {
+            override fun run() {
+                if (walk !== d.w) return
+                val now = SystemClock.uptimeMillis()
+                val began = !scrolling || scrolledAt >= start
+                if ((began && now - quietSince >= READ_QUIET_MS) || now - start >= READ_MAX_MS) then() else main.postDelayed(this, 80)
+            }
+        }
+        main.postDelayed(tick, READ_QUIET_MS)
     }
 
     private fun picture(displayId: Int, attempt: Int, done: (Bitmap?, String?) -> Unit) {
@@ -221,7 +439,18 @@ class Probe : AccessibilityService(), Hinge.Listener {
 
     // ---- Reading the views ---------------------------------------------------------------------
 
-    private class Read(val nodes: List<Node>, val bars: List<Bar>, val screen: Box, val density: Float, val places: Map<String, Box>)
+    private class Read(
+        val nodes: List<Node>, val bars: List<Bar>, val screen: Box, val density: Float, val places: Map<String, Box>,
+        /** Fino in fondo: the lists in view, the views at their edges, and the handles to scroll them by. */
+        val lists: List<Fondo.Scroller> = emptyList(), val edges: List<Fondo.Edge> = emptyList(),
+        val handles: Map<String, AccessibilityNodeInfo> = emptyMap(),
+    ) {
+        /**
+         * Read mid-relaunch: an app's root reaching past its own window means the window already has
+         * the new shape and the views are still the old ones (seen on the emulator's resize, 10 Dec 2026).
+         */
+        val stale get() = nodes.any { it.parent == -1 && !it.window.contains(it.box, 2) }
+    }
 
     @Suppress("DEPRECATION")
     private fun read(pkg: String): Read {
@@ -247,6 +476,9 @@ class Probe : AccessibilityService(), Hinge.Listener {
 
         val nodes = ArrayList<Node>()
         val places = LinkedHashMap<String, Box>()
+        val lists = ArrayList<Fondo.Scroller>()
+        val edges = ArrayList<Fondo.Edge>()
+        val handles = HashMap<String, AccessibilityNodeInfo>()
         val seen = HashMap<String, Int>()
         var texts = 0; var sizes = 0
         for (win in all.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }) {
@@ -254,7 +486,7 @@ class Probe : AccessibilityService(), Hinge.Listener {
             if (root.packageName?.toString() != pkg) continue
             val wr = Rect().also { win.getBoundsInScreen(it) }
             val window = Box(wr.left, wr.top, wr.right, wr.bottom)
-            fun visit(n: AccessibilityNodeInfo, parent: Int, depth: Int, scroller: Box?, across: Boolean) {
+            fun visit(n: AccessibilityNodeInfo, parent: Int, depth: Int, scroller: Box?, scrollerKey: String?, across: Boolean) {
                 if (nodes.size >= 500 || depth > 48 || !n.isVisibleToUser) return
                 val r = Rect().also { n.getBoundsInScreen(it) }
                 val box = Box(r.left, r.top, r.right, r.bottom)
@@ -284,15 +516,17 @@ class Probe : AccessibilityService(), Hinge.Listener {
                 val id = nodes.size
                 nodes += Node(id, parent, key, label, box, window, tappable, text != null, laidOut, textCut, edge)
                 if ((tappable || text != null) && !box.empty && places.size < 400) places[key] = box
+                if (edge && scrollerKey != null && edges.size < 200) { edges += Fondo.Edge(key, box, scrollerKey); handles[key] = n }
                 val scrolls = n.isScrollable && !box.empty
                 val inner = if (scrolls) box else scroller
                 // A strip that scrolls sideways (HorizontalScrollView, a pager, a horizontal list)
                 val sideways = if (scrolls) cls.contains("Horizontal") || cls.contains("Pager") || n.collectionInfo?.let { it.columnCount > 1 && it.rowCount <= 1 } == true else across
-                for (i in 0 until n.childCount) n.getChild(i)?.let { visit(it, id, depth + 1, inner, sideways) }
+                if (scrolls && lists.size < 24) { lists += Fondo.Scroller(key, box, sideways); handles[key] = n }
+                for (i in 0 until n.childCount) n.getChild(i)?.let { visit(it, id, depth + 1, inner, if (scrolls) key else scrollerKey, sideways) }
             }
-            visit(root, -1, 0, null, false)
+            visit(root, -1, 0, null, null, false)
         }
-        return Read(nodes, bars, screen, density, places)
+        return Read(nodes, bars, screen, density, places, lists, edges, handles)
     }
 
     /** Asks the text where each character is drawn. Returns (shown, total) when the last non-blank characters aren't on screen. */

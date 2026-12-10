@@ -21,20 +21,24 @@ import java.io.File
  * every frame where it appears, so one fault can be followed through all five shapes (Membrane).
  * Sized to the width it is given, at the picture's own proportions, no taller than [maxH].
  */
-class FrameView(c: Context, private val dir: File, val shot: Shot?, private val maxH: Int, private val outlines: Boolean = true) : View(c) {
+class FrameView(c: Context, private val dir: File, val shot: Shot?, private val maxH: Int, private val outlines: Boolean = true,
+                /** The screenful shown: 0 at rest, else one lower down a list (Fino in fondo). */
+                val page: Int = 0) : View(c) {
     var focus: String? = null
         set(v) { field = v; invalidate() }
     var chosen = false
         set(v) { field = v; invalidate() }
     var onTapFinding: ((Finding) -> Unit)? = null
 
-    private val bmp: Bitmap? = shot?.picture?.let { load(File(dir, it), maxH) }
+    private val bmp: Bitmap? = shot?.picture(page)?.let { load(File(dir, it), maxH) }
+    private val findings: List<Finding> = shot?.findings(page).orEmpty()
+    private val places: Map<String, Box> = shot?.places(page).orEmpty()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val clip = Path()
     private val frame = RectF()
 
     init {
-        contentDescription = shot?.let { "${it.shape.title}: " + if (it.findings.isEmpty()) "nothing found" else "${it.findings.size} to look at" } ?: "Not walked"
+        contentDescription = shot?.let { "${it.shape.title}${if (page > 0) ", screenful ${page + 1}" else ""}: " + if (it.findings.isEmpty()) "nothing found" else "${it.findings.size} to look at" } ?: "Not walked"
     }
 
     private fun ratio(): Float = shot?.let { it.screenH.toFloat() / it.screenW.coerceAtLeast(1) } ?: 2.2f
@@ -68,12 +72,12 @@ class FrameView(c: Context, private val dir: File, val shot: Shot?, private val 
             val k = frame.width() / s.screenW.coerceAtLeast(1)
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = context.px(if (frame.width() > context.px(200)) 2 else 1).toFloat().coerceAtLeast(1f)
-            for (f in s.findings) {
+            for (f in findings) {
                 paint.color = if (f.kind.serious) Kit.ROSSO else Kit.CHAMPAGNE
                 c.drawRect(frame.left + f.box.l * k, frame.top + f.box.t * k, frame.left + f.box.r * k, frame.top + f.box.b * k, paint)
             }
             focus?.let { key ->
-                s.places[key]?.let { b ->
+                places[key]?.let { b ->
                     paint.color = Kit.INK; paint.strokeWidth *= 2f
                     val pad = context.px(3).toFloat()
                     c.drawRoundRect(frame.left + b.l * k - pad, frame.top + b.t * k - pad, frame.left + b.r * k + pad, frame.top + b.b * k + pad, pad, pad, paint)
@@ -103,7 +107,7 @@ class FrameView(c: Context, private val dir: File, val shot: Shot?, private val 
         val x = (e.x - frame.left) / k; val y = (e.y - frame.top) / k
         val slop = context.px(12) / k
         // The smallest fault under the finger
-        s.findings.filter { x >= it.box.l - slop && x <= it.box.r + slop && y >= it.box.t - slop && y <= it.box.b + slop }
+        findings.filter { x >= it.box.l - slop && x <= it.box.r + slop && y >= it.box.t - slop && y <= it.box.b + slop }
             .minByOrNull { it.box.area }?.let { tap(it); performClick() }
         return true
     }

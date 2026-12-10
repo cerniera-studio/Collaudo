@@ -48,7 +48,8 @@ enum class Kind(val word: String, val serious: Boolean) {
     companion object { fun of(name: String) = entries.firstOrNull { it.name == name } ?: CUT }
 }
 
-data class Finding(val kind: Kind, val key: String, val label: String, val box: Box, val detail: String)
+/** [page] is the screenful it was found on: 0 at rest, then 1, 2, … lower down a list (Fino in fondo). */
+data class Finding(val kind: Kind, val key: String, val label: String, val box: Box, val detail: String, val page: Int = 0)
 
 /** A system bar on screen: "status bar", "navigation bar" or "taskbar". */
 data class Bar(val name: String, val box: Box)
