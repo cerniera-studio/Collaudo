@@ -254,7 +254,12 @@ class Probe : AccessibilityService(), Hinge.Listener {
 
     private fun trace(s: Shape, line: String) {
         if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) return
-        runCatching { File(filesDir, "fondo-trace.txt").appendText("${s.key}: $line\n") }
+        runCatching {
+            val f = File(filesDir, "fondo-trace.txt")
+            // Every build Officina installs is a debug build: kept small on the phone
+            if (f.length() > 64_000) f.delete()
+            f.appendText("${s.key}: $line\n")
+        }
     }
 
     /**
@@ -348,6 +353,8 @@ class Probe : AccessibilityService(), Hinge.Listener {
     /** Checks one screenful lower down; keeps a picture of it only if something new was found there. */
     private fun screenful(d: Reading, was: Fondo.Scroller, handle: AccessibilityNodeInfo, n: Int, r: Read, whole: String?, before: Set<String>, tries: Int = 0) {
         if (walk !== d.w) return
+        // Turned or left while the list scrolled: this screenful belongs to no shape
+        if (!still(d)) return back(d, was, handle, n)
         // Where the list is now: its window can still be settling (a taskbar's inset arriving late)
         val list = r.lists.firstOrNull { it.key == was.key } ?: was
         val now = Fondo.inView(r.nodes, list.box)

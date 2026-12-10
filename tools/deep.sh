@@ -26,10 +26,10 @@ adb shell run-as $PKG rm -f files/fondo-trace.txt
 
 shape 823x1920 320 0
 adb shell am start -n $PKG/.MainActivity --es walk fixture-long
-sleep 24; shot deep-cover-upright
-adb shell settings put system user_rotation 1; sleep 24; shot deep-cover-turned
-shape 1503x1568 280 0; sleep 24; shot deep-main-upright
-adb shell settings put system user_rotation 1; sleep 26; shot deep-main-turned
+sleep 30; shot deep-cover-upright
+adb shell settings put system user_rotation 1; sleep 30; shot deep-cover-turned
+shape 1503x1568 280 0; sleep 32; shot deep-main-upright
+adb shell settings put system user_rotation 1; sleep 32; shot deep-main-turned
 sleep 8; shot deep-ended
 
 json=$(latest) || json=""
