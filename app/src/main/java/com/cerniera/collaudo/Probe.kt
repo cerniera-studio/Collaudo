@@ -227,6 +227,12 @@ class Probe : AccessibilityService(), Hinge.Listener {
         var interrupted = false
     }
 
+    /** Debug builds: what reading lower down did, step by step, in files/fondo-trace.txt for the emulator test. */
+    private fun trace(d: Reading, line: String) {
+        if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) return
+        runCatching { File(filesDir, "fondo-trace.txt").appendText("${d.s.key}: $line\n") }
+    }
+
     /** Still the same walk, the same shape, the app in front. Says why not, and stops reading, otherwise. */
     private fun still(d: Reading): Boolean {
         if (walk !== d.w) return false
@@ -256,6 +262,7 @@ class Probe : AccessibilityService(), Hinge.Listener {
             return taken(d.w, d.s, shot)
         }
         d.lists++
+        trace(d, "list ${list.key} at ${list.box}, ${Fondo.inView(d.restNodes, list.box).size} views at rest")
         forward(d, list, handle, 0, Fondo.inView(d.restNodes, list.box))
     }
 
@@ -270,14 +277,15 @@ class Probe : AccessibilityService(), Hinge.Listener {
             val r = runCatching { read(d.w.pkg) }.getOrNull()
             val again = r?.lists?.firstOrNull { it.key == list.key }
             val h = again?.let { r.handles[it.key] }
+            trace(d, "screenful $n: the list's view had gone; found again: ${again != null && h != null}")
             return if (again != null && h != null && n < Fondo.MAX_SCREENS) forward(d, again, h, n, before, renewed = true) else back(d, list, handle, n)
         }
         val moved = runCatching { handle.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) }.getOrDefault(false)
-        if (!moved) return back(d, list, handle, n)
+        if (!moved) { trace(d, "screenful $n: it scrolls no further"); return back(d, list, handle, n) }
         settle(d) {
             val r = runCatching { read(d.w.pkg) }.getOrNull() ?: return@settle back(d, list, handle, n + 1)
             // The row cut by the list's top edge, brought fully into view so no row falls between two screenfuls
-            val lead = Fondo.lead(r.edges, list)
+            val lead = Fondo.lead(r.edges, r.lists.firstOrNull { it.key == list.key } ?: list)
             val shown = lead != null && runCatching {
                 r.handles[lead.key]?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
             }.getOrNull() == true
@@ -287,9 +295,12 @@ class Probe : AccessibilityService(), Hinge.Listener {
     }
 
     /** Checks one screenful lower down; keeps a picture of it only if something new was found there. */
-    private fun screenful(d: Reading, list: Fondo.Scroller, handle: AccessibilityNodeInfo, n: Int, r: Read, whole: String?, before: Set<String>) {
+    private fun screenful(d: Reading, was: Fondo.Scroller, handle: AccessibilityNodeInfo, n: Int, r: Read, whole: String?, before: Set<String>) {
         if (walk !== d.w) return
+        // Where the list is now: its window can still be settling (a taskbar's inset arriving late)
+        val list = r.lists.firstOrNull { it.key == was.key } ?: was
         val now = Fondo.inView(r.nodes, list.box)
+        trace(d, "screenful $n: list at ${list.box}, ${now.size} views, ${if (now == before) "the same as before" else "moved"}, ${r.edges.size} at edges, whole ${whole ?: "none"}")
         // Nothing new in the list: it didn't move, so this is its end
         if (now == before || now.isEmpty()) return back(d, list, handle, n)
         val page = d.screens++

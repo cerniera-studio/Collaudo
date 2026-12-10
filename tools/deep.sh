@@ -22,6 +22,7 @@ else echo "::error::Fino in fondo: Collaudo's service isn't bound, so the long w
 
 before=$(latest | python3 -c "import sys,json;print(json.load(sys.stdin)['id'])" 2>/dev/null)
 adb shell run-as $PKG rm -f files/fixture-scroll.txt
+adb shell run-as $PKG rm -f files/fondo-trace.txt
 
 shape 823x1920 320 0
 adb shell am start -n $PKG/.MainActivity --es walk fixture-long
@@ -68,6 +69,11 @@ for k in ["cover-upright", "cover-turned", "main-upright", "main-turned"]:
     print(("::error::" if bad else "::notice::") + f"{k}: " + ("; ".join(bad) + ". " if bad else "") + f"Read {read}. Found: {found}")
 print(("::notice::" if scroll == "0" else "::error::") + f"The list after the walk: scrolled to {scroll or 'nowhere (it never moved)'}; it must be back at 0")
 PY
+
+# What reading lower down did, as one annotation
+trace=$(timeout 15 adb shell run-as $PKG cat files/fondo-trace.txt 2>/dev/null | head -80)
+echo "$trace" >> deep.txt
+echo "::notice::Fino in fondo trace:%0A$(echo "$trace" | sed ':a;N;$!ba;s/\n/%0A/g')"
 
 adb shell settings put system user_rotation 0
 adb shell wm size reset; adb shell wm density reset
