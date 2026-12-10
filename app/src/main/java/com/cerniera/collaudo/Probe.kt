@@ -190,8 +190,8 @@ class Probe : AccessibilityService(), Hinge.Listener {
         main.postDelayed({
             if (walk !== w) { capturing = false; return@postDelayed }
             val read = runCatching { read(w.pkg) }.getOrElse { e -> Log.w("Collaudo", "Reading ${w.pkg}", e); null }
-            // Nothing read: the app is still coming back after the fold or turn (it relaunches). Not a clean frame: try again once it settles.
-            if (read == null || read.nodes.isEmpty()) { capturing = false; quietSince = SystemClock.uptimeMillis(); pill?.show(); return@postDelayed }
+            // Nothing read, or read mid-relaunch: the app is still coming back after the fold, turn or resize. Not a clean frame: try again once it settles.
+            if (read == null || read.nodes.isEmpty() || read.stale) { capturing = false; quietSince = SystemClock.uptimeMillis(); pill?.show(); return@postDelayed }
             val displayId = appWindows(w.pkg).firstOrNull()?.displayId ?: Display.DEFAULT_DISPLAY
             picture(displayId, attempt = 0) { bmp, why ->
                 io.execute {
@@ -325,7 +325,7 @@ class Probe : AccessibilityService(), Hinge.Listener {
         val now = Fondo.inView(r.nodes, list.box)
         trace(d, "screenful $n: list at ${list.box}, ${now.size} views, ${if (now == before) "the same as before" else "moved"}, ${r.edges.size} at edges, whole ${whole ?: "none"}")
         // Nothing new in the list: read once more after a pause (a slow scroll, an app still relaunching); still nothing, it's the end
-        if (now == before || now.isEmpty()) {
+        if (now == before || now.isEmpty() || r.stale) {
             if (tries >= 1) return back(d, list, handle, n)
             return settle(d, scrolling = false) { screenful(d, list, handle, n, runCatching { read(d.w.pkg) }.getOrNull() ?: r, whole, before, tries + 1) }
         }
@@ -409,7 +409,13 @@ class Probe : AccessibilityService(), Hinge.Listener {
         /** Fino in fondo: the lists in view, the views at their edges, and the handles to scroll them by. */
         val lists: List<Fondo.Scroller> = emptyList(), val edges: List<Fondo.Edge> = emptyList(),
         val handles: Map<String, AccessibilityNodeInfo> = emptyMap(),
-    )
+    ) {
+        /**
+         * Read mid-relaunch: an app's root reaching past its own window means the window already has
+         * the new shape and the views are still the old ones (seen on the emulator's resize, 10 Dec 2026).
+         */
+        val stale get() = nodes.any { it.parent == -1 && !it.window.contains(it.box, 2) }
+    }
 
     @Suppress("DEPRECATION")
     private fun read(pkg: String): Read {
