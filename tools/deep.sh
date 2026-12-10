@@ -16,6 +16,10 @@ latest() {
   return 1
 }
 
+# The service must still be bound for the walk to start
+if adb shell dumpsys accessibility | grep -q "$PKG/.Probe\|$PKG/$PKG.Probe"; then echo "::notice::Fino in fondo: the service is bound" | tee -a deep.txt
+else echo "::error::Fino in fondo: Collaudo's service isn't bound, so the long walk can't start" | tee -a deep.txt; fi
+
 before=$(latest | python3 -c "import sys,json;print(json.load(sys.stdin)['id'])" 2>/dev/null)
 adb shell run-as $PKG rm -f files/fixture-scroll.txt
 
@@ -38,7 +42,7 @@ try:
 except Exception:
     print("::error::Fino in fondo: the long walk never ended (no files/runs/latest.json)"); sys.exit(0)
 if str(run["id"]) == sys.argv[2]:
-    print("::error::Fino in fondo: no new walk was saved for the long page"); sys.exit(0)
+    print(f"::error::Fino in fondo: no new walk was saved for the long page (newest walk: {run['title']}, {len(run['shots'])} shapes)"); sys.exit(0)
 pics, scroll = sys.argv[3].split(), sys.argv[4].strip()
 shots = {s["shape"]: s for s in run["shots"]}
 for k in ["cover-upright", "cover-turned", "main-upright", "main-turned"]:

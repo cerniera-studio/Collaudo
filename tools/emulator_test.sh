@@ -67,8 +67,9 @@ half = run.get("missed", {}).get("half-folded")
 print(("::notice::" if half else "::error::") + f"half-folded: {half or 'neither walked nor explained'}")
 PY
 
-bash tools/shapes.sh
+# Fino in fondo's long page, while the service is still bound (shapes.sh force-stops Collaudo)
 bash tools/deep.sh
+bash tools/shapes.sh
 
 adb logcat -d > app-log.txt
 grep -q "::error::" walk.txt shapes.txt deep.txt && { echo "::error::A walk or shape check failed (walk.txt, shapes.txt, deep.txt)"; exit 1; }
