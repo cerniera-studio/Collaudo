@@ -197,7 +197,8 @@ class Probe : AccessibilityService(), Hinge.Listener {
         pill?.hide()
         main.postDelayed({
             if (walk !== w) { capturing = false; return@postDelayed }
-            val read = runCatching { read(w.pkg) }.getOrElse { e -> Log.w("Collaudo", "Reading ${w.pkg}", e); null }
+            val read = runCatching { read(w.pkg) }.getOrElse { e -> Log.w("Collaudo", "Reading ${w.pkg}", e); trace(s, "reading failed: $e"); null }
+            if (read != null && read.nodes.isEmpty()) trace(s, "nothing read: ${appWindows(w.pkg).size} windows of the app, ${runCatching { windows.size }.getOrDefault(-1)} in all, front ${inFront(w.pkg)}")
             // Nothing read, or read mid-relaunch: the app is still coming back after the fold, turn or resize. Not a clean frame: try again once it settles.
             val stale = read != null && read.stale && staleTries < STALE_TRIES
             if (read != null && read.stale) {
