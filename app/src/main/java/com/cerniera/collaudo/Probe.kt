@@ -58,6 +58,7 @@ class Probe : AccessibilityService(), Hinge.Listener {
         const val AWAY_TRIES = 4
         /** Times a shape is taken again when the app relaunches during its reading. */
         const val RETAKES = 3
+        const val STALE_TRIES = 6
         /** The longest side of a kept picture, in px. */
         const val PICTURE_PX = 1440
 
@@ -84,6 +85,8 @@ class Probe : AccessibilityService(), Hinge.Listener {
     private var shapeAt = 0L
     private var quietSince = 0L
     private var capturing = false
+    /** Reads in a row that came mid-relaunch: after [STALE_TRIES] the frame is taken as it is. */
+    private var staleTries = 0
     /** Fino in fondo: reading lower down the lists of the shape just taken. */
     private var reading = false
     /** When the app under test last reported a list scrolling. */
@@ -189,13 +192,20 @@ class Probe : AccessibilityService(), Hinge.Listener {
 
     private fun capture(w: Walk, s: Shape) {
         capturing = true
+        trace(s, "taking the shape at rest")
         // The pill steps out of the picture
         pill?.hide()
         main.postDelayed({
             if (walk !== w) { capturing = false; return@postDelayed }
             val read = runCatching { read(w.pkg) }.getOrElse { e -> Log.w("Collaudo", "Reading ${w.pkg}", e); null }
             // Nothing read, or read mid-relaunch: the app is still coming back after the fold, turn or resize. Not a clean frame: try again once it settles.
-            if (read == null || read.nodes.isEmpty() || read.stale) { capturing = false; quietSince = SystemClock.uptimeMillis(); pill?.show(); return@postDelayed }
+            val stale = read != null && read.stale && staleTries < STALE_TRIES
+            if (read != null && read.stale) {
+                staleTries++
+                val root = read.nodes.firstOrNull { it.parent == -1 && !it.window.contains(it.box, 2) }
+                trace(s, "read mid-relaunch ($staleTries): root ${root?.box} in window ${root?.window}" + if (stale) "" else "; taken as it is")
+            } else staleTries = 0
+            if (read == null || read.nodes.isEmpty() || stale) { capturing = false; quietSince = SystemClock.uptimeMillis(); pill?.show(); return@postDelayed }
             val displayId = appWindows(w.pkg).firstOrNull()?.displayId ?: Display.DEFAULT_DISPLAY
             picture(displayId, attempt = 0) { bmp, why ->
                 io.execute {
@@ -239,9 +249,11 @@ class Probe : AccessibilityService(), Hinge.Listener {
     }
 
     /** Debug builds: what reading lower down did, step by step, in files/fondo-trace.txt for the emulator test. */
-    private fun trace(d: Reading, line: String) {
+    private fun trace(d: Reading, line: String) = trace(d.s, line)
+
+    private fun trace(s: Shape, line: String) {
         if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) return
-        runCatching { File(filesDir, "fondo-trace.txt").appendText("${d.s.key}: $line\n") }
+        runCatching { File(filesDir, "fondo-trace.txt").appendText("${s.key}: $line\n") }
     }
 
     /**
