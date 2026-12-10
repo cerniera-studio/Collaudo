@@ -73,7 +73,7 @@ PY
 # What reading lower down did, as one annotation
 trace=$(timeout 15 adb shell run-as $PKG cat files/fondo-trace.txt 2>/dev/null | head -80)
 echo "$trace" >> deep.txt
-echo "::notice::Fino in fondo trace:%0A$(echo "$trace" | sed ':a;N;$!ba;s/\n/%0A/g')"
+echo "::warning::Fino in fondo trace:%0A$(echo "$trace" | sed ':a;N;$!ba;s/\n/%0A/g')"
 
 adb shell settings put system user_rotation 0
 adb shell wm size reset; adb shell wm density reset
