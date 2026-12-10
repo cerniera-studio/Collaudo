@@ -53,7 +53,7 @@ class Probe : AccessibilityService(), Hinge.Listener {
         const val IDLE_MS = 10 * 60_000L
         /** After a scroll lower down a list: read once nothing has moved for this long, or after the longest wait. */
         const val READ_QUIET_MS = 300L
-        const val READ_MAX_MS = 1500L
+        const val READ_MAX_MS = 2000L
         /** The longest side of a kept picture, in px. */
         const val PICTURE_PX = 1440
 
@@ -80,6 +80,8 @@ class Probe : AccessibilityService(), Hinge.Listener {
     private var capturing = false
     /** Fino in fondo: reading lower down the lists of the shape just taken. */
     private var reading = false
+    /** When the app under test last reported a list scrolling. */
+    private var scrolledAt = 0L
     /** One shape to take again when the pill is tapped. */
     private var again = false
 
@@ -103,6 +105,7 @@ class Probe : AccessibilityService(), Hinge.Listener {
     override fun onAccessibilityEvent(e: AccessibilityEvent) {
         val w = walk ?: return
         if (e.packageName?.toString() == w.pkg || e.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) quietSince = SystemClock.uptimeMillis()
+        if (e.packageName?.toString() == w.pkg && e.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) scrolledAt = SystemClock.uptimeMillis()
     }
 
     override fun onConfigurationChanged(c: Configuration) {
@@ -274,15 +277,19 @@ class Probe : AccessibilityService(), Hinge.Listener {
         // The view the list was read from may be gone: an app relaunched by a fold or a resize can still
         // be drawing its first view tree when the shape is read at rest. Then find the list again by key.
         if (!renewed && !runCatching { handle.refresh() }.getOrDefault(false)) {
-            val r = runCatching { read(d.w.pkg) }.getOrNull()
-            val again = r?.lists?.firstOrNull { it.key == list.key }
-            val h = again?.let { r.handles[it.key] }
-            trace(d, "screenful $n: the list's view had gone; found again: ${again != null && h != null}")
-            return if (again != null && h != null && n < Fondo.MAX_SCREENS) forward(d, again, h, n, before, renewed = true) else back(d, list, handle, n)
+            // Let the relaunch finish first
+            settle(d, scrolling = false) {
+                val r = runCatching { read(d.w.pkg) }.getOrNull()
+                val again = r?.lists?.firstOrNull { it.key == list.key }
+                val h = again?.let { r.handles[it.key] }
+                trace(d, "screenful $n: the list's view had gone; found again: ${again != null && h != null}")
+                if (again != null && h != null) forward(d, again, h, n, Fondo.inView(r.nodes, again.box), renewed = true) else back(d, list, handle, n)
+            }
+            return
         }
         val moved = runCatching { handle.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) }.getOrDefault(false)
         if (!moved) { trace(d, "screenful $n: it scrolls no further"); return back(d, list, handle, n) }
-        settle(d) {
+        settle(d, scrolling = true) {
             val r = runCatching { read(d.w.pkg) }.getOrNull() ?: return@settle back(d, list, handle, n + 1)
             // The row cut by the list's top edge, brought fully into view so no row falls between two screenfuls
             val lead = Fondo.lead(r.edges, r.lists.firstOrNull { it.key == list.key } ?: list)
@@ -290,19 +297,22 @@ class Probe : AccessibilityService(), Hinge.Listener {
                 r.handles[lead.key]?.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
             }.getOrNull() == true
             if (!shown) screenful(d, list, handle, n + 1, r, null, before)
-            else settle(d) { screenful(d, list, handle, n + 1, runCatching { read(d.w.pkg) }.getOrNull() ?: r, lead?.key, before) }
+            else settle(d, scrolling = true) { screenful(d, list, handle, n + 1, runCatching { read(d.w.pkg) }.getOrNull() ?: r, lead?.key, before) }
         }
     }
 
     /** Checks one screenful lower down; keeps a picture of it only if something new was found there. */
-    private fun screenful(d: Reading, was: Fondo.Scroller, handle: AccessibilityNodeInfo, n: Int, r: Read, whole: String?, before: Set<String>) {
+    private fun screenful(d: Reading, was: Fondo.Scroller, handle: AccessibilityNodeInfo, n: Int, r: Read, whole: String?, before: Set<String>, tries: Int = 0) {
         if (walk !== d.w) return
         // Where the list is now: its window can still be settling (a taskbar's inset arriving late)
         val list = r.lists.firstOrNull { it.key == was.key } ?: was
         val now = Fondo.inView(r.nodes, list.box)
         trace(d, "screenful $n: list at ${list.box}, ${now.size} views, ${if (now == before) "the same as before" else "moved"}, ${r.edges.size} at edges, whole ${whole ?: "none"}")
-        // Nothing new in the list: it didn't move, so this is its end
-        if (now == before || now.isEmpty()) return back(d, list, handle, n)
+        // Nothing new in the list: read once more after a pause (a slow scroll, an app still relaunching); still nothing, it's the end
+        if (now == before || now.isEmpty()) {
+            if (tries >= 1) return back(d, list, handle, n)
+            return settle(d, scrolling = false) { screenful(d, list, handle, n, runCatching { read(d.w.pkg) }.getOrNull() ?: r, whole, before, tries + 1) }
+        }
         val page = d.screens++
         val nodes = whole?.let { Fondo.whole(r.nodes, it) } ?: r.nodes
         val fresh = Fondo.fresh(Rules.check(nodes, r.bars, r.screen, r.density), d.seen, page)
@@ -331,17 +341,23 @@ class Probe : AccessibilityService(), Hinge.Listener {
         if (walk !== d.w) return
         val moved = left > 0 && runCatching { handle.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD) }.getOrDefault(false)
         if (moved) main.postDelayed({ back(d, list, handle, n, left - 1) }, 160)
-        else settle(d) { nextList(d) }
+        else settle(d, scrolling = false) { nextList(d) }
     }
 
-    /** Waits for the app to stop moving after a scroll: a short quiet, or at most [READ_MAX_MS]. */
-    private fun settle(d: Reading, then: () -> Unit) {
+    /**
+     * Waits for the app to stop moving: after a scroll, until the list has reported scrolling and then
+     * been quiet a moment (a smooth scroll takes a few hundred ms); otherwise a quiet moment. At most
+     * [READ_MAX_MS] either way, for apps that never go quiet or lists that report nothing.
+     */
+    private fun settle(d: Reading, scrolling: Boolean, then: () -> Unit) {
         val start = SystemClock.uptimeMillis()
+        quietSince = start
         val tick = object : Runnable {
             override fun run() {
                 if (walk !== d.w) return
                 val now = SystemClock.uptimeMillis()
-                if (now - quietSince >= READ_QUIET_MS || now - start >= READ_MAX_MS) then() else main.postDelayed(this, 80)
+                val began = !scrolling || scrolledAt >= start
+                if ((began && now - quietSince >= READ_QUIET_MS) || now - start >= READ_MAX_MS) then() else main.postDelayed(this, 80)
             }
         }
         main.postDelayed(tick, READ_QUIET_MS)
