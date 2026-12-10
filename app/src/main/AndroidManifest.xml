@@ -44,6 +44,11 @@
             android:name=".Fixture"
             android:exported="false" />
 
+        <!-- Fino in fondo's test page: a long list with two faults far down (debug extra only) -->
+        <activity
+            android:name=".FixtureLong"
+            android:exported="false" />
+
         <service
             android:name=".Probe"
             android:label="@string/service_label"

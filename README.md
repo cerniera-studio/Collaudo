@@ -1,6 +1,6 @@
 # Collaudo
 
-*The acceptance test and test drive a car gets before it leaves the factory.* Collaudo walks a Cerniera app through every shape the mandate asks for, on the real Fold: the cover and the main screen, each upright and turned, and half-folded. In each shape it takes one picture and flags what is **cut off**, **under a bar**, **too small to tap** or has **taps that overlap**. The result goes to Officina, which shows it on the app's bench and ticks the matching lines of its checklist. A Cerniera app, built to the Bellezza Necessaria mandate on the shared Kit.
+*The acceptance test and test drive a car gets before it leaves the factory.* Collaudo walks a Cerniera app through every shape the mandate asks for, on the real Fold: the cover and the main screen, each upright and turned, and half-folded. In each shape it takes a picture, reads every list to its end, and flags what is **cut off**, **under a bar**, **too small to tap** or has **taps that overlap**. The result goes to Officina, which shows it on the app's bench and ticks the matching lines of its checklist. A Cerniera app, built to the Bellezza Necessaria mandate on the shared Kit.
 
 ## A walk
 
@@ -19,6 +19,10 @@
 | Taps overlap | Two tap targets, neither inside the other, sharing a quarter of the smaller |
 
 The checks are plain Kotlin (`Rules.kt`) with tests run on every build.
+
+## To the end (Fino in fondo)
+
+At rest a shape shows only its first screenful. So once a shape is taken at rest, Collaudo scrolls every list in it (up to six, those that scroll down first) to its end, a screenful at a time, and runs the four checks on each screenful. After each scroll, the row cut by the list's top edge is brought fully into view first, so no row falls between two screenfuls. A fault already found in the shape isn't counted again lower down; a screenful with something new keeps its own picture. Then the list goes back to the top before the next shape is asked for. The pill says "Hold still: reading to the end" meanwhile. Turning the phone or leaving the app stops the reading, says so, and that shape isn't handed to Officina as clean. A list is read for at most 24 screenfuls. Switch it off under Workshop › Read every list to the end. The plain parts are in `Fondo.kt`, tested on every build; the emulator test walks a long page (`FixtureLong`) with two faults far down.
 
 ## Results
 

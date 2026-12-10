@@ -116,6 +116,7 @@ jobs:
             shot-*.png
             walk.txt
             shapes.txt
+            deep.txt
             windows.txt
             pictures.txt
             app-log.txt
@@ -131,5 +132,6 @@ jobs:
             shot-*.png
             walk.txt
             shapes.txt
+            deep.txt
             windows.txt
             app-log.txt

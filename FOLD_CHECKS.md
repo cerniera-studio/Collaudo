@@ -22,6 +22,15 @@ Things the emulator can't show, checked by hand on the Galaxy Z Fold 8 Ultra.
 - [ ] Bars: the status bar on the cover and the taskbar on the main screen are read as bars
 - [ ] No false "cut off" on long text that wraps normally
 
+## To the end (Fino in fondo)
+
+- [ ] Fold Taskbar on the cover turned: the switches and shape rows below the first screenful are now read, and anything wrong there is found
+- [ ] While a shape's lists are read, the pill says "Hold still: reading to the end", and each list is back at the top before the next shape is asked for
+- [ ] A long list (Fold Widgets' settings, Nodo's knots) is read in a few seconds, not tens
+- [ ] A fault lower down shows its own screenful when chosen in the results
+- [ ] Turning the phone mid-read stops reading, says so, and the shape isn't counted clean for Officina
+- [ ] Switching off "Read every list to the end" in the Workshop gives the old walk, at rest only
+
 ## Officina
 
 - [ ] After a walk, the app's bench in Officina shows it, and the matching Shapes checks are ticked

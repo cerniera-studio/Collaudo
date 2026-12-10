@@ -68,8 +68,9 @@ print(("::notice::" if half else "::error::") + f"half-folded: {half or 'neither
 PY
 
 bash tools/shapes.sh
+bash tools/deep.sh
 
 adb logcat -d > app-log.txt
-grep -q "::error::" walk.txt shapes.txt && { echo "::error::A walk or shape check failed (walk.txt, shapes.txt)"; exit 1; }
+grep -q "::error::" walk.txt shapes.txt deep.txt && { echo "::error::A walk or shape check failed (walk.txt, shapes.txt, deep.txt)"; exit 1; }
 if crashed; then echo "::error::Collaudo crashed"; exit 1; fi
 exit 0
