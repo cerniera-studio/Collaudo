@@ -25,10 +25,11 @@ import com.cerniera.kit.Hinge
 import com.cerniera.kit.Kit
 import java.io.File
 
+import java.util.concurrent.Executors
+
 /** Fino in fondo is on unless switched off in Collaudo's Workshop. */
 fun toTheEnd(c: android.content.Context) = c.getSharedPreferences("collaudo", android.content.Context.MODE_PRIVATE).getBoolean("to-the-end", true)
 fun setToTheEnd(c: android.content.Context, on: Boolean) = c.getSharedPreferences("collaudo", android.content.Context.MODE_PRIVATE).edit().putBoolean("to-the-end", on).apply()
-import java.util.concurrent.Executors
 
 /**
  * Collaudo's accessibility service. Idle until a walk begins: then it follows the app under test

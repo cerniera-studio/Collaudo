@@ -329,7 +329,7 @@ class MainActivity : Activity() {
             val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
             val thumb = FrameView(this, dir, shot, px(120)).apply {
                 focus = focusKey; chosen = shot != null && shot === pick
-                if (shot != null) setOnClickListener { shape = s; page = 0; refresh() }
+                if (shot != null) setOnClickListener { shape = s; this@MainActivity.page = 0; refresh() }
             }
             cell.addView(thumb, LinearLayout.LayoutParams(px(if (s == Shape.COVER_UP) 56 else 92), -2))
             val n = shot?.findings?.size
@@ -361,7 +361,7 @@ class MainActivity : Activity() {
             val dot = View(this).apply { background = rounded(if (f.kind.serious) Kit.ROSSO else Kit.CHAMPAGNE, px(4).toFloat()) }
             val r = Row(this, "${f.kind.word} · ${f.label}", sub) {
                 val off = focusKey == f.key
-                focusKey = if (off) null else f.key; page = if (off) 0 else f.page; refresh()
+                focusKey = if (off) null else f.key; this@MainActivity.page = if (off) 0 else f.page; refresh()
             }
             if (f.key == focusKey) r.titleView.setTextColor(Kit.CHAMPAGNE)
             found.row(LinearLayout(this).apply {
