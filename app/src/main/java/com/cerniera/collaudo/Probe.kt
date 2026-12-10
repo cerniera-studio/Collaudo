@@ -56,6 +56,8 @@ class Probe : AccessibilityService(), Hinge.Listener {
         const val READ_MAX_MS = 2000L
         /** Settles to wait for an app that has stepped out of front (relaunching) before reading stops. */
         const val AWAY_TRIES = 4
+        /** Times a shape is taken again when the app relaunches during its reading. */
+        const val RETAKES = 3
         /** The longest side of a kept picture, in px. */
         const val PICTURE_PX = 1440
 
@@ -68,6 +70,8 @@ class Probe : AccessibilityService(), Hinge.Listener {
     private class Walk(val pkg: String, val title: String, val version: Long, val versionName: String?) {
         val id = System.currentTimeMillis()
         val shots = LinkedHashMap<Shape, Shot>()
+        /** Fino in fondo: shapes taken again because the app relaunched while its lists were read. */
+        val retakes = HashMap<Shape, Int>()
         var lastNew = SystemClock.uptimeMillis()
     }
 
@@ -293,6 +297,17 @@ class Probe : AccessibilityService(), Hinge.Listener {
         // The view the list was read from may be gone: an app relaunched by a fold or a resize can still
         // be drawing its first view tree when the shape is read at rest. Then find the list again by key.
         if (!renewed && !runCatching { handle.refresh() }.getOrDefault(false)) {
+            // The app relaunched since the shape was read at rest (a fold, a resize), so that frame is of
+            // views that are gone: the whole shape is taken again once the app settles, a few times at most
+            val times = d.w.retakes[d.s] ?: 0
+            if (times < RETAKES) {
+                trace(d, "screenful $n: the list's view had gone; the shape is taken again")
+                d.w.retakes[d.s] = times + 1
+                capturing = false; reading = false
+                val now = SystemClock.uptimeMillis(); shapeAt = now; quietSince = now
+                pill?.show()
+                return
+            }
             // Let the relaunch finish first
             settle(d, scrolling = false) {
                 val r = runCatching { read(d.w.pkg) }.getOrNull()
