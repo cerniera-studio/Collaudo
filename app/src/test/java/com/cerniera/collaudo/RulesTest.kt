@@ -87,17 +87,17 @@ class RulesTest {
 
     // 11 Dec 2026: a list row passing under the status bar lower down is mid-scroll, not a fault
     @Test fun lowerDownARowUnderTheStatusBarIsFine() {
-        val row = Node(0, -1, "k0", "Phone", Box(0, 20, 1080, 140), window, true, true, inList = true)
+        val row = Node(0, -1, "k0", "Phone", Box(0, 20, 1080, 180), window, true, true, inList = true)
         assertTrue(Rules.check(listOf(row), bars, screen, d, lower = true).isEmpty())
     }
 
     @Test fun atRestARowUnderTheStatusBarIsStillAFault() {
-        val row = Node(0, -1, "k0", "Phone", Box(0, 20, 1080, 140), window, true, true, inList = true)
+        val row = Node(0, -1, "k0", "Phone", Box(0, 20, 1080, 180), window, true, true, inList = true)
         assertEquals(listOf(Kind.BAR), Rules.check(listOf(row), bars, screen, d).map { it.kind })
     }
 
     @Test fun lowerDownARowUnderTheNavigationBarIsStillAFault() {
-        val row = Node(0, -1, "k0", "Last", Box(0, 2420, 1080, 2520), window, true, true, inList = true)
+        val row = Node(0, -1, "k0", "Last", Box(0, 2380, 1080, 2520), window, true, true, inList = true)
         assertEquals(listOf(Kind.BAR), Rules.check(listOf(row), bars, screen, d, lower = true).map { it.kind })
     }
 
