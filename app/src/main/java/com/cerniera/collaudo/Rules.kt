@@ -37,6 +37,8 @@ data class Node(
     val textCut: Pair<Int, Int>? = null,
     /** At the edge of a scrolling list it belongs to: partly scrolled out of view, which is no fault. */
     val atScrollEdge: Boolean = false,
+    /** Inside a scrolling list. Lower down, such a view passing under the status bar is mid-scroll, not a fault. */
+    val inList: Boolean = false,
 )
 
 enum class Kind(val word: String, val serious: Boolean) {
@@ -74,7 +76,12 @@ object Rules {
     /** A wordless tap target covering this much of its window is a scrim, left out of the overlap check. */
     const val SCRIM_SHARE = 0.9f
 
-    fun check(nodes: List<Node>, bars: List<Bar>, screen: Box, density: Float): List<Finding> {
+    /**
+     * [lower]: a screenful lower down a list (Fino in fondo), not the shape at rest. There, rows of an
+     * edge-to-edge list scroll up under the status bar as they leave, as on any phone: only at rest is
+     * something under the status bar a fault.
+     */
+    fun check(nodes: List<Node>, bars: List<Bar>, screen: Box, density: Float, lower: Boolean = false): List<Finding> {
         val out = ArrayList<Finding>()
         val minTap = (MIN_TAP_DP * density).toInt() - 1
         fun dp(px: Int) = (px / density + 0.5f).toInt()
@@ -85,7 +92,9 @@ object Rules {
             // Leaves its window or the screen
             val leaves = when {
                 !n.window.contains(n.box, 2) -> "reaches past its window (${dp(n.window.w)} × ${dp(n.window.h)} dp)"
-                !screen.contains(n.box, 2) -> "reaches past the edge of the screen"
+                // Only when its window is on the screen: a window off the screen is a misread (the display
+                // turned or folded before the app's windows followed, seen half-folded on the Fold, 11 Dec 2026)
+                !screen.contains(n.box, 2) && screen.contains(n.window, 2) -> "reaches past the edge of the screen"
                 else -> null
             }
             // Drawn smaller than it was laid out: its parent clips it
@@ -102,7 +111,9 @@ object Rules {
 
         for (n in nodes) {
             if (n.box.empty || !(n.tappable || n.hasText)) continue
-            val bar = bars.firstOrNull { n.box.intersect(it.box).area > n.box.area * BAR_SHARE } ?: continue
+            val bar = bars.firstOrNull { b ->
+                n.box.intersect(b.box).area > n.box.area * BAR_SHARE && !(lower && n.inList && b.name == "status bar")
+            } ?: continue
             out += Finding(Kind.BAR, n.key, n.label, n.box, "under the ${bar.name}")
         }
 

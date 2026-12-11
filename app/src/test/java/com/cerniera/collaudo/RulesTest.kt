@@ -84,4 +84,33 @@ class RulesTest {
     @Test fun aRowHalfScrolledOutOfItsListIsFine() {
         assertTrue(kinds(node(0, Box(0, 2300, 1080, 2400), tappable = true, text = true, laidOut = 1080 to 300, textCut = 10 to 40, edge = true)).isEmpty())
     }
+
+    // 11 Dec 2026: a list row passing under the status bar lower down is mid-scroll, not a fault
+    @Test fun lowerDownARowUnderTheStatusBarIsFine() {
+        val row = Node(0, -1, "k0", "Phone", Box(0, 20, 1080, 180), window, true, true, inList = true)
+        assertTrue(Rules.check(listOf(row), bars, screen, d, lower = true).isEmpty())
+    }
+
+    @Test fun atRestARowUnderTheStatusBarIsStillAFault() {
+        val row = Node(0, -1, "k0", "Phone", Box(0, 20, 1080, 180), window, true, true, inList = true)
+        assertEquals(listOf(Kind.BAR), Rules.check(listOf(row), bars, screen, d).map { it.kind })
+    }
+
+    @Test fun lowerDownARowUnderTheNavigationBarIsStillAFault() {
+        val row = Node(0, -1, "k0", "Last", Box(0, 2380, 1080, 2520), window, true, true, inList = true)
+        assertEquals(listOf(Kind.BAR), Rules.check(listOf(row), bars, screen, d, lower = true).map { it.kind })
+    }
+
+    @Test fun lowerDownWordsOutsideAListUnderTheStatusBarAreStillAFault() {
+        val title = Node(0, -1, "k0", "Title", Box(40, 10, 400, 90), window, false, true)
+        assertEquals(listOf(Kind.BAR), Rules.check(listOf(title), bars, screen, d, lower = true).map { it.kind })
+    }
+
+    // 11 Dec 2026: half-folded, the display turned before the app's window followed
+    @Test fun aWindowOffTheScreenIsAMisreadNotACut() {
+        val turned = Box(0, 0, 2520, 1080)
+        val root = Node(0, -1, "k0", "FrameLayout", turned, turned, false, false)
+        assertTrue(Rules.check(listOf(root), emptyList(), screen, d).isEmpty())
+    }
+
 }

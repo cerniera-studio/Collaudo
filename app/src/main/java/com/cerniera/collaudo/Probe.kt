@@ -203,8 +203,8 @@ class Probe : AccessibilityService(), Hinge.Listener {
             val stale = read != null && read.stale && staleTries < STALE_TRIES
             if (read != null && read.stale) {
                 staleTries++
-                val root = read.nodes.firstOrNull { it.parent == -1 && !it.window.contains(it.box, 2) }
-                trace(s, "read mid-relaunch ($staleTries): root ${root?.box} in window ${root?.window}" + if (stale) "" else "; taken as it is")
+                val root = read.nodes.firstOrNull { it.parent == -1 && (!it.window.contains(it.box, 2) || !read.screen.contains(it.window, 2)) }
+                trace(s, "read mid-relaunch ($staleTries): root ${root?.box} in window ${root?.window} on screen ${read.screen}" + if (stale) "" else "; taken as it is")
             } else staleTries = 0
             if (read == null || read.nodes.isEmpty() || stale) { capturing = false; quietSince = SystemClock.uptimeMillis(); pill?.show(); return@postDelayed }
             val displayId = appWindows(w.pkg).firstOrNull()?.displayId ?: Display.DEFAULT_DISPLAY
@@ -366,7 +366,7 @@ class Probe : AccessibilityService(), Hinge.Listener {
         }
         val page = d.screens++
         val nodes = whole?.let { Fondo.whole(r.nodes, it) } ?: r.nodes
-        val fresh = Fondo.fresh(Rules.check(nodes, r.bars, r.screen, r.density), d.seen, page)
+        val fresh = Fondo.fresh(Rules.check(nodes, r.bars, r.screen, r.density, lower = true), d.seen, page)
         if (fresh.isEmpty()) return forward(d, list, handle, n, now)
         pill?.hide()
         main.postDelayed({
@@ -448,8 +448,10 @@ class Probe : AccessibilityService(), Hinge.Listener {
         /**
          * Read mid-relaunch: an app's root reaching past its own window means the window already has
          * the new shape and the views are still the old ones (seen on the emulator's resize, 10 Dec 2026).
+         * Likewise an app window reaching past the screen: the display has turned or folded and the app's
+         * windows haven't followed yet (half-folded on the Fold, 11 Dec 2026).
          */
-        val stale get() = nodes.any { it.parent == -1 && !it.window.contains(it.box, 2) }
+        val stale get() = nodes.any { it.parent == -1 && (!it.window.contains(it.box, 2) || !screen.contains(it.window, 2)) }
     }
 
     @Suppress("DEPRECATION")
@@ -514,7 +516,7 @@ class Probe : AccessibilityService(), Hinge.Listener {
                 // Partly scrolled out of its list: touching the list's own edge, in the way the list scrolls
                 val edge = scroller != null && if (across) box.l <= scroller.l + 2 || box.r >= scroller.r - 2 else box.t <= scroller.t + 2 || box.b >= scroller.b - 2
                 val id = nodes.size
-                nodes += Node(id, parent, key, label, box, window, tappable, text != null, laidOut, textCut, edge)
+                nodes += Node(id, parent, key, label, box, window, tappable, text != null, laidOut, textCut, edge, inList = scroller != null)
                 if ((tappable || text != null) && !box.empty && places.size < 400) places[key] = box
                 if (edge && scrollerKey != null && edges.size < 200) { edges += Fondo.Edge(key, box, scrollerKey); handles[key] = n }
                 val scrolls = n.isScrollable && !box.empty
@@ -540,6 +542,9 @@ class Probe : AccessibilityService(), Hinge.Listener {
         if (!n.refreshWithExtraData(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY, args)) return null
         val raw = if (Build.VERSION.SDK_INT >= 33) n.extras.getParcelableArray(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY, RectF::class.java)
             else n.extras.getParcelableArray(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY)
+        // A lone symbol (the Kit Fold's chevron "›", turned 90°) has no words to cut: Android gives a turned
+        // view's characters no place on screen, so it read as "none of its words are on screen" in every app
+        if (text.none { it.isLetterOrDigit() }) return null
         val rects = raw ?: return null
         var total = 0; var shown = 0; var lastShown = true
         for (i in 0 until minOf(len, rects.size)) {
