@@ -189,7 +189,7 @@ class MainActivity : Activity() {
                     Candidate(p, pm.getApplicationLabel(pm.getApplicationInfo(p, 0)).toString(), pm.getPackageInfo(p, 0).longVersionCode)
                 }.getOrNull()
             }
-            .sortedBy { it.plain }
+            .sortedBy { it.title.lowercase() }
     }
 
     private fun walk(pkg: String) {
