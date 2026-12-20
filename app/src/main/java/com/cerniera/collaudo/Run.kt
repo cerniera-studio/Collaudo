@@ -13,6 +13,9 @@ enum class Shape(val key: String, val title: String, val ask: String) {
     MAIN_TURNED("main-turned", "Main screen, turned", "Turn the open phone on its side"),
     HALF("half-folded", "Half-folded", "Half-fold it, like a book or a laptop");
 
+    /** In a list of shapes: "cover upright", with no comma of its own. */
+    val plain get() = title.replace(", ", " ").lowercase()
+
     companion object {
         /** Half-folded is the hinge between these angles with the main screen on (the Kit's open and closed lines are 150° and 20°). */
         const val HALF_FROM = 35f

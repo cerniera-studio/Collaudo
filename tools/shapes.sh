@@ -43,7 +43,7 @@ open() { # extras
 }
 
 for s in "cover-upright 823x1920 320 0 0 counts,first-finding,frame -" "cover-turned 823x1920 320 1 1 counts,first-finding,frame -" \
-         "main-upright 1503x1568 280 0 1 counts,first-finding,then,now,strip down" "main-turned 1503x1568 280 1 1 counts,first-finding,then,now across"; do
+         "main-upright 1503x1568 280 0 1 counts,first-finding,then,now down" "main-turned 1503x1568 280 1 1 counts,first-finding,then,now across"; do
   set -- $s
   shape "$2" "$3" "$4"
   open; shot "home-$1"

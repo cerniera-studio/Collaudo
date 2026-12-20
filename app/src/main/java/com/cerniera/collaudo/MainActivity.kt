@@ -5,6 +5,8 @@ import android.app.Application
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
+import android.graphics.Insets
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.Editable
@@ -187,7 +189,7 @@ class MainActivity : Activity() {
                     Candidate(p, pm.getApplicationLabel(pm.getApplicationInfo(p, 0)).toString(), pm.getPackageInfo(p, 0).longVersionCode)
                 }.getOrNull()
             }
-            .sortedBy { it.title.lowercase() }
+            .sortedBy { it.plain }
     }
 
     private fun walk(pkg: String) {
@@ -436,7 +438,7 @@ class MainActivity : Activity() {
     } ?: "\nThe first walk of this app kept here")
 
     /** The counts, and nothing that is nought: after a good build, one number. */
-    private fun counts(c: Compared, into: LinearLayout, size: Float = 44f) {
+    private fun counts(c: Compared, into: LinearLayout, size: Float = 44f, gap: Float = 26f) {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
         fun one(n: Int, word: String, color: Int) {
             if (n == 0) return
@@ -445,7 +447,7 @@ class MainActivity : Activity() {
                 contentDescription = "$n $word"
                 addView(text("$n", size, color, displayFace = true))
                 addView(text(word, 12.5f, Kit.MUTED, 450).apply { setPadding(px(1), px(2), 0, 0) })
-            }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = px(26) })
+            }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = px(gap) })
         }
         if (c.then == null) one(c.asking, "to look at", Kit.ROSSO) else {
             one(c.count(Standing.NEW), "new", Kit.ROSSO)
@@ -511,7 +513,7 @@ class MainActivity : Activity() {
         val f = (at.now ?: at.was)!!
         val lines = ArrayList<String>()
         lines += (e.detail ?: f.detail) + if (f.page > 0) ", lower down (screenful ${f.page + 1})" else ""
-        lines += if (walked.size > 1 && e.shapes.containsAll(walked)) "In every shape walked" else e.shapes.joinToString(", ") { it.title.lowercase() }.replaceFirstChar { it.uppercase() }
+        lines += if (walked.size > 1 && e.shapes.containsAll(walked)) "In every shape walked" else e.shapes.joinToString(", ") { it.plain }.replaceFirstChar { it.uppercase() }
         if (e.worse) e.spots.first { it.worse }.let { lines += "Worse: was ${it.was!!.detail}" }
         e.wasCalled?.let { lines += "Was called “$it”" }
         if (e.standing == Standing.BACK) lines += e.whys
@@ -627,7 +629,7 @@ class MainActivity : Activity() {
 
     private fun foot(c: Compared, into: LinearLayout) {
         val run = c.run
-        if (run.missed.isNotEmpty()) into.addView(text("Not walked: " + run.missed.entries.joinToString("; ") { "${it.key.title.lowercase()} (${it.value.lowercase()})" },
+        if (run.missed.isNotEmpty()) into.addView(text("Not walked: " + run.missed.entries.joinToString("; ") { "${it.key.plain} (${it.value.lowercase()})" },
             13f, Kit.MUTED).apply { setPadding(px(4), px(12), px(4), 0) })
 
         // Giulietta: the numbers stay folded away
@@ -675,7 +677,9 @@ class MainActivity : Activity() {
         regions.clear()
         val c0 = held(run)
         val turned = Hinge.unfolded(this) && (display?.rotation ?: 0) % 2 == 1 && !isInMultiWindowMode
-        val bars = windowManager.currentWindowMetrics.windowInsets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+        // From Android 15 the window runs under the bars; before it, Android has already kept clear of them
+        val bars = if (Build.VERSION.SDK_INT < 35) Insets.NONE else
+            windowManager.currentWindowMetrics.windowInsets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
         val (_, hdp) = Fit.dp(this)
         val winH = px(hdp)
         val side = px(20)
@@ -689,8 +693,8 @@ class MainActivity : Activity() {
             val s = shown(c)
             val film = Film(this, down, spliced = c.then != null)
             if (s != null) {
-                if (c.then != null) film.cell(buildName(c.then, c.run), frame(c, s, true, maxH), 1f).also { parts["then"] = it }
-                film.cell(buildName(c.run, c.then), frame(c, s, false, maxH), 1f).also { parts["now"] = it }
+                if (c.then != null) film.cell("${buildName(c.then, c.run)} · ${s.title}", frame(c, s, true, maxH), 1f).also { parts["then"] = it }
+                film.cell("${buildName(c.run, c.then)} · ${s.title}", frame(c, s, false, maxH), 1f).also { parts["now"] = it }
             }
             return film
         }
@@ -700,8 +704,12 @@ class MainActivity : Activity() {
                 setBackgroundColor(Kit.GROUND)
                 val l = box { b ->
                     val c = held(run)
-                    heading(run, c, b, back = true, size = 28f); counts(c, b, 34f); b.getChildAt(b.childCount - 1).setPadding(px(2), px(8), 0, 0)
-                    viewer(c, b, (winH - bars.top - bars.bottom - px(250)).coerceAtLeast(px(150))); strip(c, b); caveats(c, b)
+                    // The name and the counts side by side, so the frame fits whole beneath them
+                    b.addView(across {
+                        addView(LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; heading(run, c, this, back = true, size = 28f) }, LinearLayout.LayoutParams(0, -2, 1f))
+                        addView(LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL; counts(c, this, 34f, gap = 16f) }, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.BOTTOM })
+                    })
+                    viewer(c, b, (winH - bars.top - bars.bottom - px(246)).coerceAtLeast(px(120))); strip(c, b); caveats(c, b)
                 }
                 val r = box { b -> val c = held(run); findings(c, b); foot(c, b); note(c) }
                 addView(scroll(l, bars.left + side, bars.top + px(8), px(14), bars.bottom + px(20)), half())
@@ -762,7 +770,7 @@ class MainActivity : Activity() {
         askSheet = laid { Sheet.show(this, if (e.standing == Standing.ASIDE) "Set aside" else "Set it aside", onClose = { if (gen == askGen) { asking = null; askSheet = null } },
             action = (if (e.standing == Standing.ASIDE) "Keep" else "Set aside") to { s -> judge(Riscontro.judge(e, run, q.reason, q.words, System.currentTimeMillis(), judged), run.pkg); s.dismiss() }) { s ->
             s.body.addView(text("${e.kind.word} · ${e.label}", 16f, Kit.INK, 500))
-            s.body.addView(text((e.detail ?: e.spots.first().let { (it.now ?: it.was)!!.detail }) + "\n" + e.shapes.joinToString(", ") { it.title.lowercase() }.replaceFirstChar { it.uppercase() }, 13.5f, Kit.MUTED).apply { setPadding(0, px(4), 0, px(16)) })
+            s.body.addView(text((e.detail ?: e.spots.first().let { (it.now ?: it.was)!!.detail }) + "\n" + e.shapes.joinToString(", ") { it.plain }.replaceFirstChar { it.uppercase() }, 13.5f, Kit.MUTED).apply { setPadding(0, px(4), 0, px(16)) })
             val means = text(q.reason.means, 13.5f, Kit.MUTED).apply { setPadding(px(4), px(10), px(4), px(16)); minLines = 2 }
             s.body.addView(Segmented(this, Reason.entries.map { it.word }, q.reason.ordinal) { q.reason = Reason.entries[it]; means.text = q.reason.means })
             s.body.addView(means)
@@ -845,8 +853,8 @@ class MainActivity : Activity() {
             list.forEach { e ->
                 append("· ${e.kind.word}: ${e.label}")
                 val d = e.detail
-                if (d != null) append(" ($d); ${e.shapes.joinToString(", ") { it.title.lowercase() }}")
-                else append("; " + e.spots.joinToString(", ") { "${it.shape.title.lowercase()} (${(it.now ?: it.was)!!.detail})" })
+                if (d != null) append(" ($d); ${e.shapes.joinToString(", ") { it.plain }}")
+                else append("; " + e.spots.joinToString(", ") { "${it.shape.plain} (${(it.now ?: it.was)!!.detail})" })
                 if (e.spots.any { ((it.now ?: it.was)!!.page) > 0 }) append("; lower down")
                 if (e.worse) append("; worse, was ${e.spots.first { it.worse }.was!!.detail}")
                 e.wasCalled?.let { append("; was called \"$it\"") }
@@ -872,8 +880,8 @@ class MainActivity : Activity() {
     /** How far down the shape was read. */
     private fun lowerLine(shot: Shot): String? {
         val l = shot.lower ?: return null
-        if (l.lists == 0 && l.stopped != null) return l.stopped
-        val read = if (l.lists == 0) "Nothing here scrolls" else if (l.screens <= 1) "Every list fitted on screen" else "Read to the end: ${l.screens} screenfuls in ${l.lists} list${if (l.lists == 1) "" else "s"}"
+        if (l.lists == 0) return l.stopped
+        val read = if (l.screens <= 1) "Every list fitted on screen" else "Read to the end: ${l.screens} screenfuls in ${l.lists} list${if (l.lists == 1) "" else "s"}"
         return read + (l.stopped?.let { ". $it" } ?: "")
     }
 

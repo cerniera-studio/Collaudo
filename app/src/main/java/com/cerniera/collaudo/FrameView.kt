@@ -98,9 +98,13 @@ class FrameView(c: Context, private val dir: File, val shot: Shot?, private val 
             }
             focus?.let { key ->
                 places[key]?.let { b ->
-                    paint.color = withAlpha(Kit.Fixed.IVORY, landed); paint.strokeWidth *= 2f
+                    val line = paint.strokeWidth * 2f
                     val pad = context.px(3) + context.px(22) * (1f - landed)
-                    c.drawRoundRect(frame.left + b.l * k - pad, frame.top + b.t * k - pad, frame.left + b.r * k + pad, frame.top + b.b * k + pad, pad, pad, paint)
+                    // Ivory on a dark edge, so the ring shows on a light app as on a dark one
+                    for ((color, width) in listOf(withAlpha(0x140F0B, 0.85f * landed) to line * 2f, withAlpha(Kit.Fixed.IVORY, landed) to line)) {
+                        paint.color = color; paint.strokeWidth = width
+                        c.drawRoundRect(frame.left + b.l * k - pad, frame.top + b.t * k - pad, frame.left + b.r * k + pad, frame.top + b.b * k + pad, pad, pad, paint)
+                    }
                 }
             }
         }

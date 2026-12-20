@@ -12,12 +12,18 @@ round() { # EDITION BUILD
   sleep 9
   turn 1; sleep 9
   shape 1503x1568 280 0; sleep 9
-  turn 1; sleep 12
+  turn 1
+  # The walk ends by itself once the fourth shape is taken
+  for i in $(seq 1 20); do
+    sleep 3
+    timeout 15 adb shell run-as $PKG cat files/runs/latest.json 2>/dev/null | grep -q "\"version\":$2[,}]" && return 0
+  done
+  echo "::error::Riscontro: the walk of build $2 never ended" | tee -a riscontro.txt
 }
 round 1 900001
 adb shell run-as $PKG rm -f files/riscontro.json
 round 2 900002
-sleep 3; shot riscontro-ended
+sleep 5; shot riscontro-ended
 
 said=$(timeout 15 adb shell run-as $PKG cat files/riscontro.json 2>/dev/null)
 python3 - "$said" <<'PY' | tee -a riscontro.txt
