@@ -1,5 +1,6 @@
 package com.cerniera.collaudo
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -16,19 +17,35 @@ import com.cerniera.kit.withAlpha
 import java.io.File
 
 /**
- * One frame of a walk: the picture, with each fault outlined where it sits (rosso for cut off or
- * under a bar, champagne for small or overlapping taps). The view in focus is ringed in ivory in
- * every frame where it appears, so one fault can be followed through all five shapes (Membrane).
+ * One frame of a walk: the picture, with each fault outlined where it sits, in the colour of where it
+ * stands against the walk before ([tint]). The view in focus is ringed in ivory in every frame where
+ * it appears, so one fault can be followed through all five shapes, and from build to build (Membrane).
  * Sized to the width it is given, at the picture's own proportions, no taller than [maxH].
  */
 class FrameView(c: Context, private val dir: File, val shot: Shot?, private val maxH: Int, private val outlines: Boolean = true,
                 /** The screenful shown: 0 at rest, else one lower down a list (Fino in fondo). */
-                val page: Int = 0) : View(c) {
+                val page: Int = 0,
+                /** A shape that wasn't walked keeps the proportions of this one, its pair in the other walk. */
+                private val like: Shot? = null,
+                private val missing: String = "Not walked",
+                private val tint: (Finding) -> Int = { if (it.kind.serious) Kit.ROSSO else Kit.CHAMPAGNE }) : View(c) {
     var focus: String? = null
         set(v) { field = v; invalidate() }
     var chosen = false
         set(v) { field = v; invalidate() }
     var onTapFinding: ((Finding) -> Unit)? = null
+    /** How far the ring has closed on the view in focus: it lands from a little outside (1 is landed). */
+    private var landed = 1f
+
+    /** The ring closes on the view in focus, in every frame showing it at once. */
+    fun land() {
+        landed = 0f
+        ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = Kit.GLIDE; interpolator = Kit.ease
+            addUpdateListener { landed = it.animatedValue as Float; invalidate() }
+            start()
+        }
+    }
 
     private val bmp: Bitmap? = shot?.picture(page)?.let { load(File(dir, it), maxH) }
     private val findings: List<Finding> = shot?.findings(page).orEmpty()
@@ -38,10 +55,10 @@ class FrameView(c: Context, private val dir: File, val shot: Shot?, private val 
     private val frame = RectF()
 
     init {
-        contentDescription = shot?.let { "${it.shape.title}${if (page > 0) ", screenful ${page + 1}" else ""}: " + if (it.findings.isEmpty()) "nothing found" else "${it.findings.size} to look at" } ?: "Not walked"
+        contentDescription = shot?.let { "${it.shape.title}${if (page > 0) ", screenful ${page + 1}" else ""}: " + if (it.findings.isEmpty()) "nothing found" else "${it.findings.size} found" } ?: missing
     }
 
-    private fun ratio(): Float = shot?.let { it.screenH.toFloat() / it.screenW.coerceAtLeast(1) } ?: 2.2f
+    private fun ratio(): Float = (shot ?: like)?.let { it.screenH.toFloat() / it.screenW.coerceAtLeast(1) } ?: 2.2f
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         val w = MeasureSpec.getSize(widthSpec)
@@ -73,13 +90,13 @@ class FrameView(c: Context, private val dir: File, val shot: Shot?, private val 
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = context.px(if (frame.width() > context.px(200)) 2 else 1).toFloat().coerceAtLeast(1f)
             for (f in findings) {
-                paint.color = if (f.kind.serious) Kit.ROSSO else Kit.CHAMPAGNE
+                paint.color = tint(f)
                 c.drawRect(frame.left + f.box.l * k, frame.top + f.box.t * k, frame.left + f.box.r * k, frame.top + f.box.b * k, paint)
             }
             focus?.let { key ->
                 places[key]?.let { b ->
-                    paint.color = Kit.INK; paint.strokeWidth *= 2f
-                    val pad = context.px(3).toFloat()
+                    paint.color = withAlpha(Kit.Fixed.IVORY, landed); paint.strokeWidth *= 2f
+                    val pad = context.px(3) + context.px(22) * (1f - landed)
                     c.drawRoundRect(frame.left + b.l * k - pad, frame.top + b.t * k - pad, frame.left + b.r * k + pad, frame.top + b.b * k + pad, pad, pad, paint)
                 }
             }
@@ -87,7 +104,7 @@ class FrameView(c: Context, private val dir: File, val shot: Shot?, private val 
         if (s == null || bmp == null) {
             paint.style = Paint.Style.FILL; paint.color = withAlpha(Kit.MUTED, 0.6f)
             paint.textAlign = Paint.Align.CENTER; paint.textSize = context.px(11).toFloat()
-            c.drawText(if (s == null) "Not walked" else "No picture", frame.centerX(), frame.centerY(), paint)
+            c.drawText(if (s == null) missing else "No picture", frame.centerX(), frame.centerY(), paint)
         }
         c.restore()
         // The frame in view carries a champagne edge

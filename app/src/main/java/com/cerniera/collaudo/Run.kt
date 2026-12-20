@@ -70,6 +70,8 @@ data class Run(
     val shots: List<Shot>,
     /** Shapes that could not be walked, with why ("this phone reports no hinge"). */
     val missed: Map<Shape, String>,
+    /** Collaudo's own build, 0 in walks from before it was kept: a check that changed can make or clear findings itself. */
+    val by: Long = 0L,
 ) {
     val faults get() = shots.sumOf { it.findings.size }
     fun shot(s: Shape) = shots.firstOrNull { it.shape == s }
@@ -77,9 +79,12 @@ data class Run(
     val clean get() = shots.filter { it.findings.isEmpty() && it.picture != null && it.lower?.interrupted != true }.map { it.shape }
 }
 
-/** Walks kept on the phone, newest first: one folder each, run.json and a picture per shape. */
+/**
+ * Walks kept on the phone, newest first: one folder each, run.json and a picture per shape. The newest
+ * [KEEP], but never fewer than each app needs to be held against its last build (Riscontro).
+ */
 object Runs {
-    private const val KEEP = 24
+    const val KEEP = 24
 
     fun root(c: Context) = File(c.filesDir, "runs").apply { mkdirs() }
     fun dir(c: Context, id: Long) = File(root(c), id.toString()).apply { mkdirs() }
@@ -94,7 +99,8 @@ object Runs {
         File(dir(c, run.id), "run.json").writeText(write(run).toString())
         // For the emulator test, and anything else that wants the newest walk without listing
         runCatching { File(root(c), "latest.json").writeText(write(run).toString()) }
-        all(c).drop(KEEP).forEach { File(root(c), it.id.toString()).deleteRecursively() }
+        val runs = all(c); val keep = Riscontro.keep(runs, KEEP)
+        runs.filter { it.id !in keep }.forEach { File(root(c), it.id.toString()).deleteRecursively() }
     }
 
     fun forget(c: Context) { root(c).deleteRecursively() }
@@ -108,14 +114,15 @@ object Runs {
     private fun places(p: JSONObject?) = p?.let { o -> o.keys().asSequence().associateWith { box(o.getJSONArray(it)) } }.orEmpty()
 
     fun write(r: Run): JSONObject = JSONObject()
-        .put("id", r.id).put("package", r.pkg).put("title", r.title).put("version", r.version).put("versionName", r.versionName ?: "")
+        .put("id", r.id).put("package", r.pkg).put("title", r.title).put("version", r.version).put("versionName", r.versionName ?: "").put("by", r.by)
         .put("missed", JSONObject().apply { r.missed.forEach { (s, why) -> put(s.key, why) } })
         .put("shots", JSONArray().apply {
             r.shots.forEach { s ->
                 put(JSONObject().put("shape", s.shape.key).put("picture", s.picture ?: "").put("w", s.screenW).put("h", s.screenH)
                     .put("density", s.density.toDouble()).put("note", s.note ?: "")
                     .put("findings", JSONArray().apply {
-                        s.findings.forEach { f -> put(JSONObject().put("kind", f.kind.name).put("key", f.key).put("label", f.label).put("box", box(f.box)).put("detail", f.detail).put("page", f.page)) }
+                        s.findings.forEach { f -> put(JSONObject().put("kind", f.kind.name).put("key", f.key).put("label", f.label).put("box", box(f.box)).put("detail", f.detail).put("page", f.page)
+                            .apply { if (!f.bad.isNaN()) put("bad", f.bad.toDouble()) }) }
                     })
                     .put("places", places(s.places))
                     .put("pages", JSONArray().apply {
@@ -134,7 +141,7 @@ object Runs {
                 val fs = s.getJSONArray("findings").let { fa ->
                     (0 until fa.length()).map { j ->
                         val f = fa.getJSONObject(j)
-                        Finding(Kind.of(f.getString("kind")), f.getString("key"), f.getString("label"), box(f.getJSONArray("box")), f.getString("detail"), f.optInt("page", 0))
+                        Finding(Kind.of(f.getString("kind")), f.getString("key"), f.getString("label"), box(f.getJSONArray("box")), f.getString("detail"), f.optInt("page", 0), f.optDouble("bad", Double.NaN).toFloat())
                     }
                 }
                 val pages = s.optJSONArray("pages")?.let { pa ->
@@ -146,6 +153,43 @@ object Runs {
             }
         }
         val missed = o.optJSONObject("missed")?.let { m -> m.keys().asSequence().mapNotNull { k -> Shape.byKey(k)?.let { it to m.getString(k) } }.toMap() }.orEmpty()
-        return Run(o.getLong("id"), o.getString("package"), o.getString("title"), o.getLong("version"), o.optString("versionName").ifBlank { null }, shots, missed)
+        return Run(o.getLong("id"), o.getString("package"), o.getString("title"), o.getLong("version"), o.optString("versionName").ifBlank { null }, shots, missed, o.optLong("by", 0L))
+    }
+}
+
+/** What has been judged and set aside, for every app, in files/judged.json. Kept when the walks are forgotten. */
+object Judgements {
+    private fun file(c: Context) = File(c.filesDir, "judged.json")
+
+    fun all(c: Context): List<Judged> = runCatching { read(file(c).readText()) }.getOrDefault(emptyList())
+    fun save(c: Context, list: List<Judged>) = file(c).writeText(write(list).toString())
+
+    fun write(list: List<Judged>): JSONArray = JSONArray().apply {
+        list.forEach { j ->
+            put(JSONObject().put("id", j.id).put("package", j.pkg).put("title", j.title).put("kind", j.kind.name).put("key", j.key).put("label", j.label)
+                .put("reason", j.reason.name).put("words", j.words).put("build", j.build)
+                .put("marks", JSONObject().apply {
+                    j.marks.forEach { (s, m) ->
+                        put(s.key, JSONObject().put("box", JSONArray().put(m.box.l).put(m.box.t).put(m.box.r).put(m.box.b)).put("density", m.density.toDouble())
+                            .put("page", m.page).put("detail", m.detail).apply { if (!m.bad.isNaN()) put("bad", m.bad.toDouble()) })
+                    }
+                }))
+        }
+    }
+
+    fun read(text: String): List<Judged> = JSONArray(text).let { a ->
+        (0 until a.length()).mapNotNull { i ->
+            val o = a.getJSONObject(i)
+            val reason = Reason.entries.firstOrNull { it.name == o.getString("reason") } ?: return@mapNotNull null
+            val marks = o.getJSONObject("marks").let { m ->
+                m.keys().asSequence().mapNotNull { k ->
+                    val s = Shape.byKey(k) ?: return@mapNotNull null
+                    val v = m.getJSONObject(k); val b = v.getJSONArray("box")
+                    s to Mark(Box(b.getInt(0), b.getInt(1), b.getInt(2), b.getInt(3)), v.getDouble("density").toFloat(), v.optInt("page"), v.optDouble("bad", Double.NaN).toFloat(), v.optString("detail"))
+                }.toMap()
+            }
+            Judged(o.getLong("id"), o.getString("package"), o.optString("title"), Kind.of(o.getString("kind")), o.getString("key"), o.optString("label"),
+                reason, o.optString("words"), o.optLong("build"), marks)
+        }
     }
 }

@@ -69,9 +69,11 @@ PY
 
 # Fino in fondo's long page, while the service is still bound (shapes.sh force-stops Collaudo)
 bash tools/deep.sh
+# The page walked as two builds, one held against the other
+bash tools/riscontro.sh
 bash tools/shapes.sh
 
 adb logcat -d > app-log.txt
-grep -q "::error::" walk.txt shapes.txt deep.txt && { echo "::error::A walk or shape check failed (walk.txt, shapes.txt, deep.txt)"; exit 1; }
+grep -q "::error::" walk.txt shapes.txt deep.txt riscontro.txt && { echo "::error::A walk or shape check failed (walk.txt, shapes.txt, deep.txt, riscontro.txt)"; exit 1; }
 if crashed; then echo "::error::Collaudo crashed"; exit 1; fi
 exit 0

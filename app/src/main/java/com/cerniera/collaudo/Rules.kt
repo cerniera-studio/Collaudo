@@ -50,8 +50,13 @@ enum class Kind(val word: String, val serious: Boolean) {
     companion object { fun of(name: String) = entries.firstOrNull { it.name == name } ?: CUT }
 }
 
-/** [page] is the screenful it was found on: 0 at rest, then 1, 2, … lower down a list (Fino in fondo). */
-data class Finding(val kind: Kind, val key: String, val label: String, val box: Box, val detail: String, val page: Int = 0)
+/**
+ * [page] is the screenful it was found on: 0 at rest, then 1, 2, … lower down a list (Fino in fondo).
+ * [bad] is how bad it is, for holding one walk against another (Riscontro): for a small tap target the
+ * dp it falls short by, for anything else the share of it, in percent, that is cut, covered or shared.
+ * NaN in walks kept from before it was measured.
+ */
+data class Finding(val kind: Kind, val key: String, val label: String, val box: Box, val detail: String, val page: Int = 0, val bad: Float = Float.NaN)
 
 /** A system bar on screen: "status bar", "navigation bar" or "taskbar". */
 data class Bar(val name: String, val box: Box)
@@ -75,6 +80,12 @@ object Rules {
     const val OVERLAP_SHARE = 0.25f
     /** A wordless tap target covering this much of its window is a scrim, left out of the overlap check. */
     const val SCRIM_SHARE = 0.9f
+
+    /** How far a tap target falls short of 48 dp, both ways together, in dp. */
+    fun short(b: Box, density: Float) = max(0f, MIN_TAP_DP - b.w / density) + max(0f, MIN_TAP_DP - b.h / density)
+
+    /** The share of [whole] that [part] leaves uncovered, in percent. */
+    private fun lost(part: Float, whole: Float) = if (whole <= 0f) 0f else (100f * (1f - part / whole)).coerceIn(0f, 100f)
 
     /**
      * [lower]: a screenful lower down a list (Fino in fondo), not the shape at rest. There, rows of an
@@ -106,7 +117,14 @@ object Rules {
                 }
             }
             val words = n.textCut?.takeIf { !n.atScrollEdge }?.let { (shown, total) -> if (shown == 0) "none of its words are on screen" else "shows $shown of $total characters: check the end" }
-            (leaves ?: clipped ?: words)?.let { out += Finding(Kind.CUT, n.key, n.label, n.box, it); cut += n.id }
+            (leaves ?: clipped ?: words)?.let {
+                val bad = when {
+                    leaves != null -> lost(n.box.intersect(n.window).intersect(screen).area.toFloat(), n.box.area.toFloat())
+                    clipped != null -> n.laidOut!!.let { (lw, lh) -> max(if (lw > 0) lost(n.box.w.toFloat(), lw.toFloat()) else 0f, if (lh > 0) lost(n.box.h.toFloat(), lh.toFloat()) else 0f) }
+                    else -> n.textCut!!.let { (shown, total) -> lost(shown.toFloat(), total.toFloat()) }
+                }
+                out += Finding(Kind.CUT, n.key, n.label, n.box, it, bad = bad); cut += n.id
+            }
         }
 
         for (n in nodes) {
@@ -114,7 +132,7 @@ object Rules {
             val bar = bars.firstOrNull { b ->
                 n.box.intersect(b.box).area > n.box.area * BAR_SHARE && !(lower && n.inList && b.name == "status bar")
             } ?: continue
-            out += Finding(Kind.BAR, n.key, n.label, n.box, "under the ${bar.name}")
+            out += Finding(Kind.BAR, n.key, n.label, n.box, "under the ${bar.name}", bad = 100f * n.box.intersect(bar.box).area / n.box.area)
         }
 
         val byId = nodes.associateBy { it.id }
@@ -123,7 +141,7 @@ object Rules {
             if (!n.tappable || n.box.empty || n.id in cut || n.atScrollEdge) continue
             if (n.box.w >= minTap && n.box.h >= minTap) continue
             if (ancestors(n).any { it.tappable && it.box.w >= minTap && it.box.h >= minTap }) continue
-            out += Finding(Kind.SMALL, n.key, n.label, n.box, "${dp(n.box.w)} × ${dp(n.box.h)} dp, under ${MIN_TAP_DP.toInt()} dp")
+            out += Finding(Kind.SMALL, n.key, n.label, n.box, "${dp(n.box.w)} × ${dp(n.box.h)} dp, under ${MIN_TAP_DP.toInt()} dp", bad = short(n.box, density))
         }
 
         // A scrim (29 Nov 2026): a wordless tap target filling its window, laid behind a sheet or panel
@@ -140,7 +158,7 @@ object Rules {
             if (shared <= 0 || shared < min(a.box.area, b.box.area) * OVERLAP_SHARE) continue
             if (a.id in flagged) continue
             flagged += a.id
-            out += Finding(Kind.OVERLAP, a.key, a.label, a.box, "shares ${100 * shared / min(a.box.area, b.box.area)}% with \"${b.label}\"")
+            out += Finding(Kind.OVERLAP, a.key, a.label, a.box, "shares ${100 * shared / min(a.box.area, b.box.area)}% with \"${b.label}\"", bad = 100f * shared / min(a.box.area, b.box.area))
         }
         return out
     }

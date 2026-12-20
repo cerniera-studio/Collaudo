@@ -7,10 +7,15 @@ import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import android.os.Bundle
 import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.WindowInsets
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -20,14 +25,18 @@ import com.cerniera.kit.Card
 import com.cerniera.kit.Crash
 import com.cerniera.kit.Fit
 import com.cerniera.kit.Fold
+import com.cerniera.kit.Hinge
 import com.cerniera.kit.Kit
 import com.cerniera.kit.Row
 import com.cerniera.kit.Screen
+import com.cerniera.kit.Segmented
 import com.cerniera.kit.Sheet
 import com.cerniera.kit.Toggle
 import com.cerniera.kit.Tier
 import com.cerniera.kit.endValue
 import com.cerniera.kit.eyebrow
+import com.cerniera.kit.field
+import com.cerniera.kit.pressable
 import com.cerniera.kit.primary
 import com.cerniera.kit.px
 import com.cerniera.kit.rounded
@@ -50,7 +59,8 @@ data class Candidate(val pkg: String, val title: String, val version: Long)
  * off, under a bar or too small to tap. The result goes to Officina, which ticks its checklist.
  *
  * Upright on the cover: one column, a walk's results in a sheet. Anywhere at least 600 dp wide: the
- * apps and walks on the left, the chosen walk's contact sheet and frame on the right.
+ * apps and walks on the left, the newest walk on the right; a walk that is opened takes the whole
+ * window, laid to the crease ([page]).
  */
 class MainActivity : Activity() {
     companion object {
@@ -62,7 +72,9 @@ class MainActivity : Activity() {
         private val DAY = SimpleDateFormat("d MMM, HH:mm", Locale.UK)
 
         val NOTES = listOf(
-            "One strip of film" to "The five shapes are one strip of film. Choose a fault and the same view is ringed in every other frame where it appears, so one bug reads as one bug, not five.",
+            "Against the last one" to "Each walk is held against the last walk of the same app on an older build, shape by shape, and opens on what changed: new, gone, still there. A fault is counted once, however many shapes it is in. A shape not walked both times is left out, and says so. A view with no id is known by its words, then by its place, so a reworded button is still the same button.",
+            "Set aside" to "Hold a finding to set it aside as meant, a false alarm, or for later. It stays quiet until it gets worse or turns up in another shape; later ends with the next build. Officina is told a shape is clean with what was set aside, never plainly clean. Everything set aside is in the Workshop.",
+            "One strip of film" to "The two builds share one strip of film, and so do the five shapes. Choose a fault and the same view is ringed in every frame where it appears, then and now, so one bug reads as one bug, not five.",
             "While it walks" to "During a walk the screen holds only the app's name, one instruction and a line of five steps, low on the glass. It steps out of every picture. The findings wait until the walk ends.",
             "The numbers" to "Each frame shows only its outlines. Sizes, boxes and densities stay folded under The numbers until you open them.",
             "To the end" to "Once a shape is taken at rest, every list in it is scrolled to its end a screenful at a time, and each screenful is checked, so rows lower down are never missed. Hold still while the pill says so; the list goes back to the top before the next shape. A screenful with something new keeps its picture; choose its fault to see it. It can be switched off in the Workshop.",
@@ -74,10 +86,24 @@ class MainActivity : Activity() {
     private var runs: List<Run> = emptyList()
     private var chosen: Long? = null
     private var shape: Shape? = null
-    private var focusKey: String? = null
-    /** The screenful shown large: 0 at rest, else one lower down (Fino in fondo). */
-    private var page = 0
-    /** A walk opened by hand (or by its end): shown in a sheet when narrow. */
+    /** The finding in focus, by [Entry.id]: null until one is chosen (the walk picks the first), "" for none. */
+    private var focus: String? = null
+    /** One frame at a time (the cover): the build before is on show, not this one. */
+    private var seeThen = false
+    /** The folded lines opened: still there, gone, set aside. */
+    private val leaves = HashSet<Standing>()
+    /** What was set aside, and each walk held against the one before it, worked out once per drawing. */
+    private var judged: List<Judged> = emptyList()
+    private val heldRuns = HashMap<Long, Compared>()
+    private var asking: Ask? = null
+    private var askSheet: Sheet? = null
+    private var askGen = 0
+    private var homeStale = false
+    /** A sheet from the list itself (the service, the Workshop), for Back to close. */
+    private var plainSheet: Sheet? = null
+    /** True while a tap's redraw lets the ring close on the view in focus. */
+    private var land = false
+    /** A walk opened by hand (or by its end): in a sheet when narrow, over the whole window when wide. */
     private var opened = false
     private var sheet: Sheet? = null
     private var left: ScrollView? = null
@@ -85,10 +111,9 @@ class MainActivity : Activity() {
     private var sheetScroll: View? = null
     /** Each sheet knows its generation, so closing an old one while a new one opens changes nothing. */
     private var sheetGen = 0
-    /** Where the chosen walk is drawn (the sheet's body or the right pane), rebuilt alone on a tap. */
-    private var resultsBox: LinearLayout? = null
+    /** Where the chosen walk is drawn, each with what fills it, so a tap redraws the walk alone. */
+    private val regions = ArrayList<Pair<LinearLayout, (LinearLayout) -> Unit>>()
     private var resultsH = 0
-    private var shownRun: Run? = null
     private var parts = linkedMapOf<String, View?>()
     private var signature = ""
 
@@ -103,8 +128,9 @@ class MainActivity : Activity() {
         saved?.let { b ->
             chosen = b.getLong("chosen", -1L).takeIf { it > 0 }
             shape = b.getString("shape")?.let { Shape.byKey(it) }
-            focusKey = b.getString("focus")
-            page = b.getInt("page")
+            focus = b.getString("focus")
+            seeThen = b.getBoolean("then")
+            b.getStringArrayList("leaves")?.forEach { n -> Standing.entries.firstOrNull { it.name == n }?.let { leaves += it } }
             opened = b.getBoolean("opened")
         }
         // A test hook may run only on a fresh start, so a rebuild can never stand in for the real thing
@@ -124,8 +150,9 @@ class MainActivity : Activity() {
         super.onSaveInstanceState(out)
         chosen?.let { out.putLong("chosen", it) }
         shape?.let { out.putString("shape", it.key) }
-        focusKey?.let { out.putString("focus", it) }
-        out.putInt("page", page)
+        focus?.let { out.putString("focus", it) }
+        out.putBoolean("then", seeThen)
+        out.putStringArrayList("leaves", ArrayList(leaves.map { it.name }))
         out.putBoolean("opened", opened)
     }
 
@@ -133,12 +160,15 @@ class MainActivity : Activity() {
 
     private fun take(i: Intent?) {
         i ?: return
-        i.getLongExtra(OPEN_RUN, -1L).takeIf { it > 0 }?.let { chosen = it; shape = null; focusKey = null; page = 0; opened = true }
+        i.getLongExtra(OPEN_RUN, -1L).takeIf { it > 0 }?.let { chosen = it; fresh(); opened = true }
         if (!debug) return
         i.getStringExtra("open")?.let { if (it == "latest") { chosen = Runs.all(this).firstOrNull()?.id; opened = chosen != null } }
         i.getStringExtra("walk")?.let { what ->
             val p = Probe.live ?: return@let
-            if (what == "fixture") { p.begin(packageName); startActivity(Intent(this, Fixture::class.java)) }
+            if (what == "fixture") {
+                p.begin(packageName, asBuild = i.getIntExtra("as-build", 0).takeIf { it > 0 }?.toLong())
+                startActivity(Intent(this, Fixture::class.java).putExtra("edition", i.getIntExtra("edition", 1)))
+            }
             else if (what == "fixture-long") { p.begin(packageName); startActivity(Intent(this, FixtureLong::class.java)) }
             else walk(what)
         }
@@ -169,7 +199,7 @@ class MainActivity : Activity() {
     }
 
     private fun askService() {
-        Sheet.show(this, "Switch on the service", action = "Open" to { s ->
+        plainSheet = Sheet.show(this, "Switch on the service", onClose = { plainSheet = null }, action = "Open" to { s ->
             s.dismiss(); runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
         }) { s ->
             s.body.addView(text("Collaudo reads where an app's views sit, and takes one picture per shape, through an accessibility service. Android asks once. In Installed apps, choose Collaudo and switch it on.\n\nOutside a walk it reads nothing, and nothing leaves the phone except the result Collaudo hands to Officina.", 14f, Kit.MUTED))
@@ -183,13 +213,25 @@ class MainActivity : Activity() {
         val keepLeft = left?.scrollY ?: 0
         val keepRight = right?.scrollY ?: 0
         val keepSheet = sheetScroll?.scrollY ?: 0
-        sheetGen++; sheet?.dismiss(); sheet = null; sheetScroll = null; resultsBox = null; shownRun = null
+        sheetGen++; sheet?.dismiss(); sheet = null; sheetScroll = null; regions.clear(); homeStale = false
+        // A question half answered rises again in the new shape, with what was typed
+        val question = asking; askGen++; askSheet?.dismiss(); askSheet = null; asking = null
         signature = state()
         window.statusBarColor = Kit.GROUND; window.navigationBarColor = Kit.GROUND
         content.removeAllViews()
-        runs = Runs.all(this)
+        runs = Runs.all(this); judged = Judgements.all(this); heldRuns.clear()
         if (chosen != null && runs.none { it.id == chosen }) { chosen = null; opened = false }
         val wide = Fit.twoPanes(this)
+        if (wide && opened) runs.firstOrNull { it.id == chosen }?.let { run ->
+            parts = linkedMapOf(); left = null; right = null
+            val root = page(run)
+            content.addView(root)
+            record(root, parts, wide)
+            left?.let { v -> v.post { v.scrollTo(0, keepLeft) } }
+            right?.let { v -> v.post { v.scrollTo(0, keepRight) } }
+            question?.let { askAside(it) }
+            return
+        }
 
         val screen = Screen(this, "Collaudo", "Cerniera studio")
         val probe = Probe.live
@@ -210,7 +252,7 @@ class MainActivity : Activity() {
         if (list.isEmpty()) apps.row(Row(this, "No Cerniera apps found", "Install one from Officina"))
         list.forEach { a ->
             val last = runs.firstOrNull { it.pkg == a.pkg }
-            val sub = "Build ${a.version}" + (last?.let { "\nLast walk: build ${it.version}, " + verdict(it).lowercase() } ?: "")
+            val sub = "Build ${a.version}" + (last?.let { "\nLast walk: build ${it.version}, " + held(it).words } ?: "")
             apps.row(Row(this, a.title, sub, endValue("Walk  ›", Kit.CHAMPAGNE)) { walk(a.pkg) })
         }
         screen.add(apps)
@@ -225,8 +267,10 @@ class MainActivity : Activity() {
         val walks = Card(this)
         if (runs.isEmpty()) walks.row(Row(this, "No walks yet", "Each walk is kept here with its pictures"))
         runs.take(16).forEach { r ->
-            val lamp = endValue(if (r.faults == 0) "Clean" else "${r.faults}", if (r.faults == 0) Kit.GOOD else Kit.ROSSO)
-            walks.row(Row(this, "${r.title} · build ${r.version}", "${r.shots.size} of 5 shapes · ${DAY.format(Date(r.id))}", lamp) { choose(r.id) })
+            val c = held(r)
+            val lead = c.then == null || c.count(Standing.NEW) + c.count(Standing.BACK) > 0
+            val lamp = endValue(if (c.asking == 0) "Clean" else "${c.asking}", if (c.asking == 0) Kit.GOOD else if (lead) Kit.ROSSO else Kit.CHAMPAGNE)
+            walks.row(Row(this, "${r.title} · build ${r.version}", "${r.shots.size} of 5 shapes · ${DAY.format(Date(r.id))}\n" + c.words.replaceFirstChar { it.uppercase() } + (c.since?.let { " $it" } ?: ""), lamp) { choose(r.id) })
         }
         screen.add(walks)
 
@@ -236,6 +280,7 @@ class MainActivity : Activity() {
                 Toggle(this@MainActivity, Handoff.enabled(this@MainActivity)) { Handoff.setEnabled(this@MainActivity, it) }))
             row(Row(this@MainActivity, "Read every list to the end", "In each shape, scrolls every list a screenful at a time and checks each one, not only what shows at rest",
                 Toggle(this@MainActivity, toTheEnd(this@MainActivity)) { setToTheEnd(this@MainActivity, it) }))
+            row(Row(this@MainActivity, "Set aside", if (judged.isEmpty()) "Nothing yet. Hold a finding in a walk to set it aside" else "${judged.size} finding${if (judged.size == 1) "" else "s"} in ${judged.map { it.pkg }.distinct().size.let { if (it == 1) "1 app" else "$it apps" }}", endValue("Open  ›", Kit.CHAMPAGNE)) { showAside() })
             row(Row(this@MainActivity, "Accessibility service", if (probe == null) "Off" else "On; it reads only during a walk", endValue("Open  ›", Kit.CHAMPAGNE)) {
                 runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
             })
@@ -264,7 +309,7 @@ class MainActivity : Activity() {
             row.addView(screen.root, LinearLayout.LayoutParams(0, -1, 1f))
             val pane = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(10), px(28), px(24), px(40)) }
             resultsH = (resources.displayMetrics.heightPixels * 0.55f).toInt()
-            if (run != null) { results(run, pane, resultsH); resultsBox = pane; shownRun = run }
+            if (run != null) region(pane) { column(run, it, resultsH) }
             else pane.addView(text("Walk an app and its five frames appear here.", 15f, Kit.MUTED).apply { setPadding(px(4), px(60), px(4), 0) })
             val sv = ScrollView(this).apply { isVerticalScrollBarEnabled = false; addView(pane) }
             right = sv
@@ -277,146 +322,547 @@ class MainActivity : Activity() {
         left?.post { left?.scrollTo(0, keepLeft) }
         right?.post { right?.scrollTo(0, keepRight) }
         sheetScroll?.post { sheetScroll?.scrollTo(0, keepSheet) }
+        question?.let { askAside(it) }
+    }
+
+    /** Back steps out of what is open, a layer at a time, before it leaves Collaudo. */
+    @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
+    override fun onBackPressed() {
+        val q = askSheet; val s = sheet; val o = plainSheet
+        when {
+            o != null -> o.dismiss()
+            q != null -> q.dismiss()
+            s != null -> s.dismiss()
+            opened && Fit.twoPanes(this) -> closeWalk()
+            else -> super.onBackPressed()
+        }
     }
 
     private fun choose(id: Long) {
-        chosen = id; shape = null; focusKey = null; page = 0; opened = true
+        chosen = id; fresh(); opened = true
         val run = runs.firstOrNull { it.id == id } ?: return
-        if (Fit.twoPanes(this)) { shownRun = run; refresh() } else showSheet(run)
+        if (Fit.twoPanes(this)) render() else showSheet(run)
     }
+
+    /** A walk opens on what changed, with nothing chosen by hand yet. */
+    private fun fresh() { shape = null; focus = null; seeThen = false; leaves.clear() }
 
     /** Narrow: the walk rises in a sheet. */
     private fun showSheet(run: Run) {
         val gen = ++sheetGen
         sheet?.dismiss()
+        regions.clear()
         resultsH = (resources.displayMetrics.heightPixels * 0.5f).toInt()
-        sheet = Sheet.show(this, run.title, onClose = { if (gen == sheetGen) { sheet = null; sheetScroll = null; resultsBox = null; shownRun = null; opened = false } }) { s ->
+        sheet = Sheet.show(this, run.title, onClose = {
+            if (gen == sheetGen) { sheet = null; sheetScroll = null; regions.clear(); opened = false; if (homeStale) render() }
+        }) { s ->
             val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            results(run, box, resultsH, titled = false)
+            region(box) { column(run, it, resultsH, titled = false) }
             s.body.addView(box)
-            resultsBox = box; shownRun = run
             parts["results"] = box
             sheetScroll = s.body.parent as? View
         }
     }
 
-    /** A tap inside the walk (a frame, a fault): only the walk is drawn again, so nothing else moves. */
-    private fun refresh() {
-        val box = resultsBox; val run = shownRun
-        if (box == null || run == null) { render(); return }
-        box.removeAllViews()
-        results(run, box, resultsH, titled = sheet == null)
+    // ---- A walk, held against the one before (Riscontro, 20 Dec 2026) --------------------------
+
+    private fun held(run: Run): Compared = heldRuns.getOrPut(run.id) { Riscontro.compare(run, runs, judged) }
+
+    /** A part of the walk on screen, drawn again in place when something in it is tapped. */
+    private fun region(box: LinearLayout, fill: (LinearLayout) -> Unit) { regions += box to fill; fill(box) }
+
+    private fun refresh(landing: Boolean = false) {
+        if (regions.isEmpty()) { render(); return }
+        land = landing
+        regions.toList().forEach { (box, fill) -> box.removeAllViews(); fill(box) }
+        land = false
     }
 
-    private fun verdict(r: Run): String = when {
-        r.shots.isEmpty() -> "Nothing walked"
-        r.faults == 0 -> "Clean in every shape walked"
-        else -> "${r.faults} to look at in ${r.shots.count { it.findings.isNotEmpty() }} of ${r.shots.size} shapes"
+    private fun buildName(run: Run, other: Run?) = if (other != null && other.version == run.version) (if (run.id < other.id) "Walk before" else "This walk") else "Build ${run.version}"
+
+    /** The finding in focus: the one tapped, or, when the walk opens, the first that asks to be looked at. */
+    private fun focused(c: Compared): Entry? = focus.let { f -> if (f == null) c.entries.firstOrNull { it.standing.asks && it.standing != Standing.STILL } else c.entries.firstOrNull { it.id == f } }
+
+    /** The shape on show: the one tapped, or the first the finding in focus is in. */
+    private fun shown(c: Compared): Shape? = shape?.takeIf { s -> c.run.shot(s) != null || c.then?.shot(s) != null }
+        ?: focused(c)?.shapes?.firstOrNull()
+        ?: c.run.shots.firstOrNull { it.findings.isNotEmpty() }?.shape ?: c.run.shots.firstOrNull()?.shape
+
+    private fun tone(s: Standing, k: Kind) = when (s) {
+        Standing.NEW, Standing.BACK -> Kit.ROSSO
+        Standing.STILL -> Kit.CHAMPAGNE
+        Standing.GONE -> Kit.GOOD
+        Standing.ASIDE -> Kit.MUTED
+        Standing.OPEN -> if (k.serious) Kit.ROSSO else Kit.CHAMPAGNE
     }
 
-    /** One walk: its verdict, the five frames as a strip of film, the chosen frame large and what was found in it. */
-    private fun results(run: Run, into: LinearLayout, frameH: Int, titled: Boolean = true) {
-        val dir = Runs.dir(this, run.id)
-        val pick = shape?.let { run.shot(it) } ?: run.shots.firstOrNull { it.findings.isNotEmpty() } ?: run.shots.firstOrNull()
-        if (titled) into.addView(text(run.title, 34f, Kit.INK, displayFace = true))
-        into.addView(text("Build ${run.version} · walked ${DAY.format(Date(run.id))}", 13.5f, Kit.MUTED).apply { setPadding(px(2), px(2), 0, 0) })
-        into.addView(text(verdict(run), 15f, if (run.faults == 0) Kit.GOOD else Kit.ROSSO, 500).apply { setPadding(px(2), px(10), 0, px(14)) })
+    private fun heading(run: Run, c: Compared, into: LinearLayout, back: Boolean, size: Float = 34f) {
+        val name = text(run.title, size, Kit.INK, displayFace = true)
+        if (back) into.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(text("‹", 30f, Kit.CHAMPAGNE, 300).apply {
+                gravity = Gravity.CENTER; contentDescription = "Back to the walks"; isClickable = true; pressable()
+                setOnClickListener { closeWalk() }
+            }, LinearLayout.LayoutParams(px(48), px(48)).apply { marginStart = -px(16) })
+            addView(name, LinearLayout.LayoutParams(0, -2, 1f))
+        }) else into.addView(name)
+        into.addView(text(dated(run, c), 13.5f, Kit.MUTED).apply { setPadding(px(2), px(2), 0, 0) })
+    }
 
-        // The strip of film: every shape, walked or not
-        val strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
-        Shape.entries.forEach { s ->
-            val shot = run.shot(s)
-            val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-            val thumb = FrameView(this, dir, shot, px(120)).apply {
-                focus = focusKey; chosen = shot != null && shot === pick
-                if (shot != null) setOnClickListener { shape = s; this@MainActivity.page = 0; refresh() }
-            }
-            cell.addView(thumb, LinearLayout.LayoutParams(px(if (s == Shape.COVER_UP) 56 else 92), -2))
-            val n = shot?.findings?.size
-            cell.addView(text(s.title.replace(", ", "\n"), 10.5f, if (shot === pick) Kit.INK else Kit.MUTED).apply { gravity = Gravity.CENTER; setPadding(0, px(6), 0, 0) })
-            cell.addView(View(this).apply { background = rounded(when { n == null -> Kit.HAIRLINE; n == 0 -> Kit.GOOD; else -> Kit.ROSSO }, px(3).toFloat()) },
-                LinearLayout.LayoutParams(px(6), px(6)).apply { topMargin = px(4) })
-            strip.addView(cell, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = px(12) })
+    private fun dated(run: Run, c: Compared) = "Build ${run.version} · ${DAY.format(Date(run.id))}" + (c.then?.let {
+        "\nAgainst " + (if (it.version == run.version) "the walk before" else "build ${it.version}") + " · ${DAY.format(Date(it.id))}"
+    } ?: "\nThe first walk of this app kept here")
+
+    /** The counts, and nothing that is nought: after a good build, one number. */
+    private fun counts(c: Compared, into: LinearLayout, size: Float = 44f) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM }
+        fun one(n: Int, word: String, color: Int) {
+            if (n == 0) return
+            row.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                contentDescription = "$n $word"
+                addView(text("$n", size, color, displayFace = true))
+                addView(text(word, 12.5f, Kit.MUTED, 450).apply { setPadding(px(1), px(2), 0, 0) })
+            }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = px(26) })
         }
-        into.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(strip) })
-
-        if (pick == null) return
-        into.addView(eyebrow(pick.shape.title).apply { setPadding(px(4), px(22), 0, px(10)) })
-        // Fino in fondo: a fault lower down shows the screenful it was found on
-        val shown = if (pick.picture(page) != null || page == 0) page else 0
-        val frame = FrameView(this, dir, pick, frameH, page = shown).apply {
-            focus = focusKey
-            onTapFinding = { f -> focusKey = if (focusKey == f.key) null else f.key; refresh() }
+        if (c.then == null) one(c.asking, "to look at", Kit.ROSSO) else {
+            one(c.count(Standing.NEW), "new", Kit.ROSSO)
+            one(c.count(Standing.BACK), "came back", Kit.ROSSO)
+            one(c.count(Standing.GONE), "gone", Kit.GOOD)
+            one(c.count(Standing.STILL), "still there", Kit.INK)
+            one(c.count(Standing.OPEN), "not compared", Kit.INK)
         }
-        into.addView(frame, LinearLayout.LayoutParams(-1, -2))
-        lowerLine(pick, shown)?.let { into.addView(text(it, 13f, if (pick.lower?.interrupted == true) Kit.WARN else Kit.MUTED).apply { setPadding(px(4), px(8), px(4), 0) }) }
-        pick.note?.let { into.addView(text(it, 13f, Kit.WARN).apply { setPadding(px(4), px(8), px(4), 0) }) }
+        if (row.childCount == 0) row.addView(text(if (c.run.shots.isEmpty()) "Nothing walked" else if (c.count(Standing.ASIDE) > 0) "Nothing else to look at" else "Clean", size * 0.7f, Kit.GOOD, displayFace = true))
+        into.addView(row)
+        parts["counts"] = row
+    }
 
-        val found = Card(this)
-        if (pick.findings.isEmpty()) found.row(Row(this, "Nothing found", "Nothing cut off, under a bar or too small to tap"))
-        pick.findings.forEach { f ->
-            // Membrane: where else the same view is at fault
-            val elsewhere = run.shots.filter { it !== pick && it.findings.any { o -> o.key == f.key && o.kind == f.kind } }.map { it.shape.title.lowercase() }
-            val sub = f.detail + (if (f.page > 0) "\nLower down: screenful ${f.page + 1}" else "") + (if (elsewhere.isNotEmpty()) "\nAlso in: " + elsewhere.joinToString(", ") else "")
-            val dot = View(this).apply { background = rounded(if (f.kind.serious) Kit.ROSSO else Kit.CHAMPAGNE, px(4).toFloat()) }
-            val r = Row(this, "${f.kind.word} · ${f.label}", sub) {
-                val off = focusKey == f.key
-                focusKey = if (off) null else f.key; this@MainActivity.page = if (off) 0 else f.page; refresh()
+    /** What the counts can't say: what was left out of the comparison, and whether Collaudo itself changed between the walks. */
+    private fun caveats(c: Compared, into: LinearLayout) {
+        val lines = ArrayList(c.left)
+        val t = c.then
+        if (t != null && c.run.by > 0 && t.by != c.run.by) lines += "Collaudo itself changed between these walks" + (if (t.by > 0) " (build ${t.by}, then ${c.run.by})" else "") +
+            ", so a check that changed may account for some of this"
+        if (lines.isNotEmpty()) into.addView(text(lines.joinToString("\n"), 13f, Kit.MUTED).apply { setPadding(px(4), px(14), px(4), 0) })
+    }
+
+    /** Everything found: what asks to be looked at open, the rest folded to a line each. [inline]: the chosen one's frame opens beneath it. */
+    private fun findings(c: Compared, into: LinearLayout, inline: ((LinearLayout) -> Unit)? = null) {
+        var first = true
+        fun rows(card: Card, list: List<Entry>) = list.forEach { e ->
+            val v = finding(c, e)
+            if (first) { parts["first-finding"] = v; first = false }
+            card.row(if (inline != null && focused(c)?.id == e.id) LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(v); inline(this) } else v)
+        }
+        for (s in listOf(Standing.NEW, Standing.BACK, Standing.OPEN)) {
+            val list = c.of(s)
+            if (list.isEmpty()) continue
+            into.addView(eyebrow(if (c.then == null) "To look at" else s.word).apply { setPadding(px(4), px(18), 0, px(8)) })
+            into.addView(Card(this).also { rows(it, list) }, LinearLayout.LayoutParams(-1, -2))
+        }
+        for (s in listOf(Standing.STILL, Standing.GONE, Standing.ASIDE)) {
+            val list = c.of(s)
+            if (list.isEmpty()) continue
+            val worse = list.count { it.worse }
+            val sub = when (s) {
+                Standing.STILL -> if (worse > 0) "$worse worse than before" else "No worse than before"
+                Standing.GONE -> "Found ${if (c.then?.version == c.run.version) "in the walk before" else "in build ${c.then?.version}"}, not this time"
+                else -> list.map { it.judged?.says }.distinct().singleOrNull() ?: list.mapNotNull { it.judged?.reason }.groupBy { it }.entries.joinToString(", ") { "${it.value.size} ${it.key.word.lowercase()}" }
             }
-            if (f.key == focusKey) r.titleView.setTextColor(Kit.CHAMPAGNE)
-            found.row(LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                addView(dot, LinearLayout.LayoutParams(px(8), px(8)).apply { marginStart = px(16) })
-                addView(r, LinearLayout.LayoutParams(0, -2, 1f))
+            val open = s in leaves || focused(c)?.standing == s
+            val card = Card(this)
+            card.row(Row(this, "${list.size} ${s.word.lowercase()}", sub, text("›", 22f, Kit.MUTED, 300).apply { rotation = if (open) 270f else 90f }) {
+                if (open) { leaves -= s; if (focused(c)?.standing == s) focus = "" } else leaves += s
+                refresh()
             })
+            if (open) rows(card, list)
+            into.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(14) })
+            parts["leaf-${s.name.lowercase()}"] = card.getChildAt(0)
         }
-        into.addView(found, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(14) })
+        if (c.asking > 0) into.addView(text("Hold a finding to set it aside.", 13f, Kit.MUTED).apply { setPadding(px(4), px(12), px(4), 0) })
+    }
 
+    /** One finding: what and where, and what changed about it. Tap to see it in both builds; hold to set it aside. */
+    private fun finding(c: Compared, e: Entry): View {
+        val walked = c.run.shots.map { it.shape }
+        val at = shown(c)?.let { e.at(it) } ?: e.spots.first()
+        val f = (at.now ?: at.was)!!
+        val lines = ArrayList<String>()
+        lines += (e.detail ?: f.detail) + if (f.page > 0) ", lower down (screenful ${f.page + 1})" else ""
+        lines += if (walked.size > 1 && e.shapes.containsAll(walked)) "In every shape walked" else e.shapes.joinToString(", ") { it.title.lowercase() }.replaceFirstChar { it.uppercase() }
+        if (e.worse) e.spots.first { it.worse }.let { lines += "Worse: was ${it.was!!.detail}" }
+        e.wasCalled?.let { lines += "Was called “$it”" }
+        if (e.standing == Standing.BACK) lines += e.whys
+        if (e.standing == Standing.ASIDE) e.judged?.let { lines += it.says }
+        val on = focused(c)?.id == e.id
+        val r = Row(this, "${e.kind.word} · ${e.label}", lines.joinToString("\n")) {
+            if (on) focus = "" else { focus = e.id; seeThen = e.standing == Standing.GONE; if (shape !in e.shapes) shape = e.shapes.first() }
+            refresh(landing = !on)
+        }
+        if (on) r.titleView.setTextColor(Kit.CHAMPAGNE)
+        if (e.standing != Standing.GONE) {
+            r.setOnLongClickListener { it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); askAside(Ask(c.run.id, e.id, e.judged?.reason ?: Reason.MEANT, e.judged?.words ?: "")); true }
+            r.accessibilityDelegate = object : View.AccessibilityDelegate() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.addAction(AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, if (e.standing == Standing.ASIDE) "Change or bring back" else "Set aside"))
+                }
+            }
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(View(this@MainActivity).apply { background = rounded(tone(e.standing, e.kind), px(4).toFloat()) }, LinearLayout.LayoutParams(px(8), px(8)).apply { marginStart = px(16) })
+            addView(r, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+    }
+
+    /** One build's frame of the shape on show, with the view in focus ringed. The same view is ringed in the other build's. */
+    private fun frame(c: Compared, s: Shape, old: Boolean, maxH: Int): FrameView {
+        val run = if (old) c.then!! else c.run
+        val shot = run.shot(s); val pair = (if (old) c.run else c.then)?.shot(s)
+        val e = focused(c); val spot = e?.at(s)
+        val mine = if (old) spot?.was else spot?.now
+        val page = mine?.page?.takeIf { it == 0 || shot?.picture(it) != null } ?: 0
+        // Every finding of the walk before wears the colour of what became of it
+        val was = if (old) c.entries.flatMap { x -> x.spots.filter { it.shape == s }.mapNotNull { p -> p.was?.let { it to x.standing } } } else emptyList()
+        return FrameView(this, Runs.dir(this, run.id), shot, maxH, page = page, like = pair, missing = "Not walked",
+            tint = { f -> if (old) was.firstOrNull { it.first === f }?.let { tone(it.second, f.kind) } ?: Kit.MUTED else tone(c.standing(s, f), f.kind) }).apply {
+            focus = mine?.key ?: (if (old) spot?.now else spot?.was)?.key ?: e?.key
+            onTapFinding = { f ->
+                c.entries.firstOrNull { x -> x.at(s)?.let { (if (old) it.was else it.now) === f } == true }?.let { hit ->
+                    this@MainActivity.focus = if (e?.id == hit.id) "" else hit.id; shape = s; seeThen = old; refresh(landing = e?.id != hit.id)
+                }
+            }
+            if (land) land()
+        }
+    }
+
+    /** What to say under the frames: how far down the shape was read, and why a frame shows something else. */
+    private fun captions(c: Compared, s: Shape): List<Pair<String, Int>> {
+        val shot = c.run.shot(s) ?: return emptyList()
+        val spot = focused(c)?.at(s)
+        val out = ArrayList<Pair<String, Int>>()
+        if (spot != null && spot.now == null && (spot.was?.page ?: 0) > 0) out += "Clean lower down this time, so no picture was kept of it: this build shows the shape at rest." to Kit.MUTED
+        if (spot != null && spot.was == null && (spot.now?.page ?: 0) > 0 && c.then?.shot(s) != null) out += "Clean lower down last time, so no picture was kept of it: the build before shows the shape at rest." to Kit.MUTED
+        lowerLine(shot)?.let { out += it to if (shot.lower?.interrupted == true) Kit.WARN else Kit.MUTED }
+        shot.note?.let { out += it to Kit.WARN }
+        return out
+    }
+
+    private fun caption(c: Compared, s: Shape, into: LinearLayout) = captions(c, s).forEach { (w, color) -> into.addView(text(w, 13f, color).apply { setPadding(px(4), px(8), px(4), 0) }) }
+
+    /** On the cover: one frame as large as it can be, and a switch between the two builds. */
+    private fun viewer(c: Compared, into: LinearLayout, maxH: Int) {
+        val s = shown(c) ?: return
+        val both = c.run.shot(s) != null && c.then?.shot(s) != null
+        val film = Film(this)
+        fun fill(old: Boolean) {
+            film.removeAllViews()
+            val run = if (old) c.then!! else c.run
+            film.cell("${buildName(run, if (old) c.run else c.then)} · ${s.title}", frame(c, s, old, maxH))
+        }
+        if (both) into.addView(Segmented(this, listOf(buildName(c.then!!, c.run), buildName(c.run, c.then)), if (seeThen) 0 else 1) { seeThen = it == 0; land = true; fill(seeThen); land = false },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(10); bottomMargin = px(10) })
+        fill(old = if (both) seeThen else c.run.shot(s) == null)
+        into.addView(film, LinearLayout.LayoutParams(-1, -2).apply { if (!both) topMargin = px(10) })
+        parts["frame"] = film
+        caption(c, s, into)
+    }
+
+    /** The strip of film: every shape of this walk, walked or not, with a lamp for how it stands. */
+    private fun strip(c: Compared, into: LinearLayout) {
+        val dir = Runs.dir(this, c.run.id)
+        val pick = shown(c); val e = focused(c)
+        val film = Film(this).apply { setPadding(px(12), paddingTop, px(12), paddingBottom) }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val lamps = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(px(12), px(8), px(12), 0) }
+        Shape.entries.forEach { s ->
+            val shot = c.run.shot(s)
+            val w = px(if (s == Shape.COVER_UP) 56 else 92)
+            fun go() { shape = s; refresh() }
+            film.addView(FrameView(this, dir, shot, px(120), tint = { f -> tone(c.standing(s, f), f.kind) }).apply {
+                focus = e?.at(s)?.now?.key ?: e?.key; chosen = s == pick
+                if (shot != null || c.then?.shot(s) != null) setOnClickListener { go() }
+                if (land) land()
+            }, LinearLayout.LayoutParams(w, -2).apply { marginEnd = px(12); gravity = Gravity.CENTER_VERTICAL })
+            val here = shot?.findings.orEmpty().map { c.standing(s, it) }
+            val lamp = when {
+                shot == null -> Kit.HAIRLINE
+                here.any { it == Standing.NEW || it == Standing.BACK } || (c.then == null && here.any { it.asks }) -> Kit.ROSSO
+                here.any { it.asks } -> Kit.CHAMPAGNE
+                else -> Kit.GOOD
+            }
+            lamps.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+                addView(View(this@MainActivity).apply { background = rounded(lamp, px(3).toFloat()) }, LinearLayout.LayoutParams(px(6), px(6)))
+                addView(text(s.title.replace(", ", "\n"), 10.5f, if (s == pick) Kit.INK else Kit.MUTED).apply { gravity = Gravity.CENTER; setPadding(0, px(6), 0, 0) })
+            }, LinearLayout.LayoutParams(w, -2).apply { marginEnd = px(12) })
+        }
+        row.addView(film, LinearLayout.LayoutParams(-2, -2)); row.addView(lamps)
+        into.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(18) })
+        parts["strip"] = film
+    }
+
+    private fun foot(c: Compared, into: LinearLayout) {
+        val run = c.run
         if (run.missed.isNotEmpty()) into.addView(text("Not walked: " + run.missed.entries.joinToString("; ") { "${it.key.title.lowercase()} (${it.value.lowercase()})" },
             13f, Kit.MUTED).apply { setPadding(px(4), px(12), px(4), 0) })
 
         // Giulietta: the numbers stay folded away
-        into.addView(Fold(this, "The numbers", "Boxes and sizes in dp").apply {
+        val pick = shown(c)?.let { run.shot(it) }
+        if (pick != null) into.addView(Fold(this, "The numbers", "Boxes and sizes in dp").apply {
             val d = pick.density
             fun dp(px: Int) = (px / d + 0.5f).toInt()
             val lines = buildString {
-                append("Screen ${dp(pick.screenW)} × ${dp(pick.screenH)} dp at ${"%.2f".format(Locale.UK, d)}× (${pick.screenW} × ${pick.screenH} px)\n")
+                append("${pick.shape.title}: ${dp(pick.screenW)} × ${dp(pick.screenH)} dp at ${"%.2f".format(Locale.UK, d)}× (${pick.screenW} × ${pick.screenH} px)\n")
                 pick.lower?.let { append("Read ${it.screens} screenful${if (it.screens == 1) "" else "s"} in ${it.lists} list${if (it.lists == 1) "" else "s"}\n") }
-                pick.findings.forEach { f -> append("\n${f.kind.word}: ${f.label}${if (f.page > 0) " (screenful ${f.page + 1})" else ""}\n  ${dp(f.box.l)}, ${dp(f.box.t)} to ${dp(f.box.r)}, ${dp(f.box.b)} dp · ${f.key}\n") }
+                pick.findings.forEach { f -> append("\n${c.standing(pick.shape, f).word}. ${f.kind.word}: ${f.label}${if (f.page > 0) " (screenful ${f.page + 1})" else ""}\n  ${dp(f.box.l)}, ${dp(f.box.t)} to ${dp(f.box.r)}, ${dp(f.box.b)} dp · ${f.key}\n") }
             }
             body.addView(text(lines.trim(), 12.5f, Kit.MUTED).apply { setTextIsSelectable(true) })
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(14) })
 
         into.addView(primary("Walk again") { walk(run.pkg) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(18) })
         into.addView(primary("Share the report", filled = false) {
-            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report(run)), "Share the report"))
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report(c)), "Share the report"))
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(10) })
     }
 
-    /** Plain words, to paste into a chat. */
-    private fun report(r: Run) = buildString {
-        append("${r.title}, build ${r.version}, walked on the Fold (Collaudo, ${DAY.format(Date(r.id))})\n")
-        append(verdict(r)).append('\n')
-        Shape.entries.forEach { s ->
-            val shot = r.shot(s)
-            append('\n').append(s.title).append(": ")
-            when {
-                shot == null -> append("not walked (${r.missed[s]?.lowercase() ?: "skipped"})\n")
-                shot.findings.isEmpty() -> append("clean${shot.note?.let { " ($it)" } ?: ""}${lowerWords(shot)}\n")
-                else -> {
-                    append("${shot.findings.size} to look at${lowerWords(shot)}\n")
-                    shot.findings.forEach { append("· ${it.kind.word}: ${it.label} (${it.detail}${if (it.page > 0) ", lower down" else ""})\n") }
-                }
+    /** One column: the cover held upright, a narrow window, and the pane beside the list of apps. */
+    private fun column(run: Run, into: LinearLayout, frameH: Int, titled: Boolean = true) {
+        val c = held(run)
+        if (titled) heading(run, c, into, back = false) else into.addView(text(dated(run, c), 13.5f, Kit.MUTED).apply { setPadding(px(2), px(2), 0, 0) })
+        counts(c, into); into.getChildAt(into.childCount - 1).setPadding(px(2), px(14), 0, 0)
+        // The finding chosen opens its frame right beneath itself
+        findings(c, into) { box -> box.addView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(12), 0, px(12), px(14)); viewer(c, this, frameH) }) }
+        strip(c, into)
+        if (focused(c) == null) viewer(c, into, frameH)
+        caveats(c, into)
+        foot(c, into)
+        note(c)
+    }
+
+    private fun closeWalk() { opened = false; render() }
+
+    /**
+     * A walk opened in a wide window takes all of it, laid to the crease: on the main screen upright, the
+     * build before on the left of it and this one on the right; turned (and half-folded on its side), the
+     * build before above it and this one below. The turned cover has the counts and the frame on one side
+     * and the findings on the other.
+     */
+    private fun page(run: Run): View {
+        regions.clear()
+        val c0 = held(run)
+        val turned = Hinge.unfolded(this) && (display?.rotation ?: 0) % 2 == 1 && !isInMultiWindowMode
+        val bars = windowManager.currentWindowMetrics.windowInsets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+        val (_, hdp) = Fit.dp(this)
+        val winH = px(hdp)
+        val side = px(20)
+        fun box(fill: (LinearLayout) -> Unit) = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }.also { region(it, fill) }
+        fun scroll(v: View, l: Int, t: Int, r: Int, b: Int) = ScrollView(this).apply { isVerticalScrollBarEnabled = false; clipToPadding = false; setPadding(l, t, r, b); addView(v) }
+        fun half() = LinearLayout.LayoutParams(0, -1, 1f)
+        fun across(v: LinearLayout.() -> Unit) = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; isBaselineAligned = false; v() }
+
+        // Both builds' frames on one strip, spliced at the crease
+        fun pair(c: Compared, down: Boolean, maxH: Int): Film {
+            val s = shown(c)
+            val film = Film(this, down, spliced = c.then != null)
+            if (s != null) {
+                if (c.then != null) film.cell(buildName(c.then, c.run), frame(c, s, true, maxH), 1f).also { parts["then"] = it }
+                film.cell(buildName(c.run, c.then), frame(c, s, false, maxH), 1f).also { parts["now"] = it }
             }
+            return film
+        }
+
+        return when {
+            Fit.shortAndWide(this) -> across {
+                setBackgroundColor(Kit.GROUND)
+                val l = box { b ->
+                    val c = held(run)
+                    heading(run, c, b, back = true, size = 28f); counts(c, b, 34f); b.getChildAt(b.childCount - 1).setPadding(px(2), px(8), 0, 0)
+                    viewer(c, b, (winH - bars.top - bars.bottom - px(250)).coerceAtLeast(px(150))); strip(c, b); caveats(c, b)
+                }
+                val r = box { b -> val c = held(run); findings(c, b); foot(c, b); note(c) }
+                addView(scroll(l, bars.left + side, bars.top + px(8), px(14), bars.bottom + px(20)), half())
+                addView(scroll(r, px(14), bars.top + px(8), bars.right + side, bars.bottom + px(20)).also { this@MainActivity.right = it }, half)
+            }
+            turned -> across {
+                setBackgroundColor(Kit.GROUND)
+                // The strip runs the whole height, its splice on the crease; each half keeps clear of the bar at its end
+                val gate = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+                region(gate) { b ->
+                    val film = pair(held(run), down = true, maxH = winH / 2 - maxOf(bars.top, bars.bottom) - px(44))
+                    film.getChildAt(0)?.setPadding(0, bars.top, 0, 0)
+                    film.getChildAt(film.childCount - 1)?.let { it.setPadding(0, it.paddingTop, 0, bars.bottom) }
+                    b.addView(film, LinearLayout.LayoutParams(-1, -1))
+                }
+                addView(gate, LinearLayout.LayoutParams(0, -1, 0.9f).apply { marginStart = bars.left + px(12) })
+                val r = box { b ->
+                    val c = held(run)
+                    heading(run, c, b, back = true); counts(c, b); b.getChildAt(b.childCount - 1).setPadding(px(2), px(14), 0, 0)
+                    shown(c)?.let { caption(c, it, b) }
+                    findings(c, b); strip(c, b); caveats(c, b); foot(c, b); note(c)
+                }
+                addView(scroll(r, px(22), bars.top + px(20), bars.right + side, bars.bottom + px(28)).also { this@MainActivity.right = it }, half)
+            }
+            else -> LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(Kit.GROUND); setPadding(0, bars.top + px(16), 0, 0)
+                addView(across {
+                    addView(box { b -> heading(run, held(run), b, back = true) }.apply { setPadding(bars.left + side, 0, px(14), px(14)) }, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(box { b -> counts(held(run), b) }.apply { setPadding(px(18), 0, bars.right + side, px(14)); gravity = Gravity.BOTTOM }, LinearLayout.LayoutParams(0, -1, 1f))
+                })
+                // One height whatever the shape, so nothing below moves as the shapes are tapped through
+                val frameH = (winH * 0.34f).toInt()
+                val gate = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+                region(gate) { b -> b.addView(pair(held(run), down = false, maxH = frameH).apply { minimumHeight = frameH + px(54); gravity = Gravity.CENTER_VERTICAL }) }
+                addView(gate)
+                addView(across {
+                    val l = box { b -> findings(held(run), b) }
+                    val r = box { b -> val c = held(run); shown(c)?.let { caption(c, it, b) }; strip(c, b); caveats(c, b); foot(c, b); note(c) }
+                    addView(scroll(l, bars.left + side, 0, px(14), bars.bottom + px(28)).also { this@MainActivity.left = it }, half)
+                    addView(scroll(r, px(14), 0, bars.right + side, bars.bottom + px(28)).also { this@MainActivity.right = it }, half)
+                }, LinearLayout.LayoutParams(-1, 0, 1f))
+            }
+        }.also { parts["results"] = it; if (c0.run.shots.isEmpty()) parts.remove("now") }
+    }
+
+    // ---- Setting aside --------------------------------------------------------------------------
+
+    /** The question a held finding asks, kept through a turn or fold with what has been typed. */
+    private data class Ask(val run: Long, val entry: String, var reason: Reason, var words: String)
+
+    private fun askAside(q: Ask) {
+        val run = runs.firstOrNull { it.id == q.run } ?: return
+        val e = held(run).entries.firstOrNull { it.id == q.entry } ?: return
+        asking = q
+        val gen = ++askGen
+        askSheet?.dismiss()
+        askSheet = Sheet.show(this, if (e.standing == Standing.ASIDE) "Set aside" else "Set it aside", onClose = { if (gen == askGen) { asking = null; askSheet = null } },
+            action = (if (e.standing == Standing.ASIDE) "Keep" else "Set aside") to { s -> judge(Riscontro.judge(e, run, q.reason, q.words, System.currentTimeMillis(), judged), run.pkg); s.dismiss() }) { s ->
+            s.body.addView(text("${e.kind.word} · ${e.label}", 16f, Kit.INK, 500))
+            s.body.addView(text((e.detail ?: e.spots.first().let { (it.now ?: it.was)!!.detail }) + "\n" + e.shapes.joinToString(", ") { it.title.lowercase() }.replaceFirstChar { it.uppercase() }, 13.5f, Kit.MUTED).apply { setPadding(0, px(4), 0, px(16)) })
+            val means = text(q.reason.means, 13.5f, Kit.MUTED).apply { setPadding(px(4), px(10), px(4), px(16)); minLines = 2 }
+            s.body.addView(Segmented(this, Reason.entries.map { it.word }, q.reason.ordinal) { q.reason = Reason.entries[it]; means.text = q.reason.means })
+            s.body.addView(means)
+            s.body.addView(field("In a few words, if it helps", q.words).apply {
+                addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+                    override fun onTextChanged(t: CharSequence?, a: Int, b: Int, c: Int) {}
+                    override fun afterTextChanged(t: Editable?) { q.words = t?.toString() ?: "" }
+                })
+            })
+            s.body.addView(text("It also comes back if it turns up in another shape. Officina is told the shape is clean with what was set aside, never plainly clean.", 13f, Kit.MUTED).apply { setPadding(px(4), px(14), px(4), 0) })
+            if (e.standing == Standing.ASIDE) s.body.addView(primary("Bring it back", filled = false) { judge(judged.filter { it.id != e.judged?.id }, run.pkg); s.dismiss() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(16) })
+            aboveKeyboard(s)
+            s.body.post { parts["judge"] = (s.body.parent.parent as? View)?.let { button(it, if (e.standing == Standing.ASIDE) "Keep" else "Set aside") } }
         }
     }
 
-    /** Under the large frame: which screenful it is, and how far down the shape was read. */
-    private fun lowerLine(shot: Shot, shown: Int): String? {
+    /** The button in a sheet's head, for the shapes test. */
+    private fun button(v: View, word: String): View? = when {
+        v is TextView && v.isClickable && v.text.toString() == word -> v
+        v is ViewGroup -> (0 until v.childCount).firstNotNullOfOrNull { button(v.getChildAt(it), word) }
+        else -> null
+    }
+
+    /** The sheet stands on the keyboard, not behind it. */
+    private fun aboveKeyboard(s: Sheet) {
+        val foot = s.body.paddingBottom
+        s.body.setOnApplyWindowInsetsListener { v, i ->
+            val k = i.getInsets(WindowInsets.Type.ime()).bottom
+            v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, foot + k); i
+        }
+        s.body.post { s.body.requestApplyInsets() }
+    }
+
+    /** A judgement made or taken back: kept, shown, and the app's newest walk handed to Officina again. */
+    private fun judge(list: List<Judged>, pkg: String) {
+        judged = list
+        Judgements.save(this, list)
+        heldRuns.clear(); focus = ""
+        val c = applicationContext
+        Thread { Handoff.again(c, pkg) }.start()
+        // The list of apps and walks behind a sheet is drawn again once the sheet closes
+        if (sheet != null || (opened && Fit.twoPanes(this))) { homeStale = true; refresh() } else { asking = null; render() }
+    }
+
+    /** Workshop: everything set aside, in every app. */
+    private fun showAside() {
+        plainSheet = Sheet.show(this, "Set aside", onClose = { plainSheet = null }) { s ->
+            fun fill() {
+                s.body.removeAllViews()
+                if (judged.isEmpty()) s.body.addView(text("Nothing is set aside. Hold a finding in a walk to set it aside, with a reason.", 14f, Kit.MUTED))
+                judged.groupBy { it.title.ifBlank { it.pkg } }.toSortedMap().forEach { (title, list) ->
+                    s.body.addView(eyebrow(title).apply { setPadding(px(4), px(14), 0, px(8)) })
+                    val card = Card(this)
+                    list.sortedByDescending { it.id }.forEach { j ->
+                        val last = runs.firstOrNull { it.pkg == j.pkg }
+                        val unseen = last != null && last.id > j.id && held(last).entries.none { it.judged?.id == j.id }
+                        val sub = "${j.says}\nBuild ${j.build}, ${DAY.format(Date(j.id))}" + (if (unseen) "\nNot found in its last walk" else "")
+                        card.row(Row(this, "${j.kind.word} · ${j.label}", sub, endValue("Bring back", Kit.CHAMPAGNE)) { judge(judged.filter { it.id != j.id }, j.pkg); fill() })
+                    }
+                    s.body.addView(card)
+                }
+            }
+            fill()
+        }
+    }
+
+    // ---- In words ------------------------------------------------------------------------------
+
+    /** Plain words, to paste into a chat: what that build changed first, then how each shape was walked. */
+    private fun report(c: Compared) = buildString {
+        val r = c.run
+        append("${r.title}, build ${r.version}, walked on the Fold (Collaudo, ${DAY.format(Date(r.id))})\n")
+        c.then?.let { append(if (it.version == r.version) "Against the walk before, ${DAY.format(Date(it.id))}\n" else "Against build ${it.version}, walked ${DAY.format(Date(it.id))}\n") }
+        append("Build ${r.version}: ${c.words}\n")
+        for (s in Standing.entries) {
+            val list = c.of(s)
+            if (list.isEmpty()) continue
+            append('\n').append(if (c.then == null && s == Standing.OPEN) "To look at" else s.word).append('\n')
+            list.forEach { e ->
+                append("· ${e.kind.word}: ${e.label}")
+                val d = e.detail
+                if (d != null) append(" ($d); ${e.shapes.joinToString(", ") { it.title.lowercase() }}")
+                else append("; " + e.spots.joinToString(", ") { "${it.shape.title.lowercase()} (${(it.now ?: it.was)!!.detail})" })
+                if (e.spots.any { ((it.now ?: it.was)!!.page) > 0 }) append("; lower down")
+                if (e.worse) append("; worse, was ${e.spots.first { it.worse }.was!!.detail}")
+                e.wasCalled?.let { append("; was called \"$it\"") }
+                if (s == Standing.BACK) append("; ${e.whys.joinToString("; ").replaceFirstChar { it.lowercase() }}")
+                if (s == Standing.ASIDE) e.judged?.let { append("; ${it.says}") }
+                append('\n')
+            }
+        }
+        if (c.left.isNotEmpty()) { append("\nLeft out of the comparison\n"); c.left.forEach { append("· $it\n") } }
+        append("\nShapes\n")
+        Shape.entries.forEach { s ->
+            val shot = r.shot(s)
+            append("· ${s.title}: ")
+            append(when {
+                shot == null -> "not walked (${r.missed[s]?.lowercase() ?: "skipped"})"
+                shot.findings.isEmpty() -> "clean${shot.note?.let { " ($it)" } ?: ""}${lowerWords(shot)}"
+                s in c.cleanButAside -> "clean, ${c.cleanButAside[s]} set aside${lowerWords(shot)}"
+                else -> "${shot.findings.count { c.standing(s, it).asks }} to look at${lowerWords(shot)}"
+            }).append('\n')
+        }
+    }
+
+    /** How far down the shape was read. */
+    private fun lowerLine(shot: Shot): String? {
         val l = shot.lower ?: return null
-        val read = if (l.screens <= 1) "Every list fitted on screen" else "Read to the end: ${l.screens} screenfuls in ${l.lists} list${if (l.lists == 1) "" else "s"}"
-        val where = if (shown > 0) "Screenful ${shown + 1}, lower down. " else ""
-        return where + read + (l.stopped?.let { ". $it" } ?: "")
+        val read = if (l.lists == 0) "Nothing here scrolls" else if (l.screens <= 1) "Every list fitted on screen" else "Read to the end: ${l.screens} screenfuls in ${l.lists} list${if (l.lists == 1) "" else "s"}"
+        return read + (l.stopped?.let { ". $it" } ?: "")
+    }
+
+    /** Debug builds: what the walk on screen says, for the emulator test. */
+    private fun note(c: Compared) {
+        if (!debug) return
+        fun names(s: Standing) = org.json.JSONArray(c.of(s).map { "${it.kind.name} ${it.label}" })
+        val o = org.json.JSONObject().put("run", c.run.id).put("build", c.run.version).put("then", c.then?.version ?: 0).put("words", c.words).put("asking", c.asking)
+            .put("left", org.json.JSONArray(c.left)).put("focus", focused(c)?.id ?: "").put("shape", shown(c)?.key ?: "")
+            .put("aside", org.json.JSONObject().apply { c.cleanButAside.forEach { (s, n) -> put(s.key, n) } })
+        Standing.entries.forEach { o.put(it.name, names(it)) }
+        runCatching { java.io.File(filesDir, "riscontro.json").writeText(o.put("report", report(c)).toString()) }
     }
 
     private fun lowerWords(shot: Shot): String = shot.lower?.let { l ->
@@ -428,8 +874,8 @@ class MainActivity : Activity() {
     } ?: ""
 
     private fun forget() {
-        Sheet.show(this, "Forget the walks", action = "Forget" to { s -> Runs.forget(this); chosen = null; opened = false; s.dismiss(); render() }) { s ->
-            s.body.addView(text("Every walk and its pictures are deleted from the phone. What Officina was handed stays on its benches.", 14f, Kit.MUTED))
+        plainSheet = Sheet.show(this, "Forget the walks", onClose = { plainSheet = null }, action = "Forget" to { s -> Runs.forget(this); chosen = null; opened = false; s.dismiss(); render() }) { s ->
+            s.body.addView(text("Every walk and its pictures are deleted from the phone, so the next walk of each app has nothing to be held against. What you set aside is kept, and so is what Officina was handed.", 14f, Kit.MUTED))
         }
     }
 

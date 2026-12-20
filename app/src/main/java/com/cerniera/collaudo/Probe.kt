@@ -126,13 +126,13 @@ class Probe : AccessibilityService(), Hinge.Listener {
 
     // ---- Walking -------------------------------------------------------------------------------
 
-    /** Begins a walk of [pkg]; the caller brings the app to the front. */
-    fun begin(pkg: String) {
+    /** Begins a walk of [pkg]; the caller brings the app to the front. [asBuild] is for the emulator's test page only. */
+    fun begin(pkg: String, asBuild: Long? = null) {
         end(save = true)
         val pm = packageManager
         val info = runCatching { pm.getPackageInfo(pkg, 0) }.getOrNull()
         val title = runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
-        walk = Walk(pkg, title, info?.longVersionCode ?: 0L, info?.versionName)
+        walk = Walk(pkg, title, asBuild ?: info?.longVersionCode ?: 0L, info?.versionName)
         listen(true)
         hinge = Hinge(this, this).also { it.start() }
         shape = null; quietSince = SystemClock.uptimeMillis(); capturing = false; reading = false; again = false
@@ -217,7 +217,12 @@ class Probe : AccessibilityService(), Hinge.Listener {
                         if (walk !== w) return@post
                         pill?.show()
                         val lists = Fondo.order(read.lists)
-                        if (toTheEnd(this) && lists.isNotEmpty()) lower(Reading(w, s, shot, read.nodes, ArrayDeque(lists), read.handles)) else taken(w, s, shot)
+                        when {
+                            !toTheEnd(this) -> taken(w, s, shot)
+                            // Nothing here scrolls, so at rest is all there is: read to the end, for Riscontro
+                            lists.isEmpty() -> taken(w, s, shot.copy(lower = Lower(1, 0)))
+                            else -> lower(Reading(w, s, shot, read.nodes, ArrayDeque(lists), read.handles))
+                        }
                     }
                 }
             }
@@ -573,7 +578,8 @@ class Probe : AccessibilityService(), Hinge.Listener {
         val missed = Shape.entries.filter { it !in w.shots }.associateWith { s ->
             if (s == Shape.HALF && !hadHinge) "This phone reports no hinge" else "Not reached before the walk ended"
         }
-        val run = Run(w.id, w.pkg, w.title, w.version, w.versionName, Shape.entries.mapNotNull { w.shots[it] }, missed)
+        val run = Run(w.id, w.pkg, w.title, w.version, w.versionName, Shape.entries.mapNotNull { w.shots[it] }, missed,
+            by = runCatching { packageManager.getPackageInfo(packageName, 0).longVersionCode }.getOrDefault(0L))
         buzz(VibrationEffect.EFFECT_HEAVY_CLICK)
         io.execute {
             runCatching { Runs.save(this, run) }.onFailure { Log.w("Collaudo", "Saving a walk", it) }
