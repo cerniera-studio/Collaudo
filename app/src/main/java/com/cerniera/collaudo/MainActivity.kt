@@ -683,7 +683,7 @@ class MainActivity : Activity() {
                 }
                 val r = box { b -> val c = held(run); findings(c, b); foot(c, b); note(c) }
                 addView(scroll(l, bars.left + side, bars.top + px(8), px(14), bars.bottom + px(20)), half())
-                addView(scroll(r, px(14), bars.top + px(8), bars.right + side, bars.bottom + px(20)).also { this@MainActivity.right = it }, half)
+                addView(scroll(r, px(14), bars.top + px(8), bars.right + side, bars.bottom + px(20)).also { this@MainActivity.right = it }, half())
             }
             turned -> across {
                 setBackgroundColor(Kit.GROUND)
@@ -702,7 +702,7 @@ class MainActivity : Activity() {
                     shown(c)?.let { caption(c, it, b) }
                     findings(c, b); strip(c, b); caveats(c, b); foot(c, b); note(c)
                 }
-                addView(scroll(r, px(22), bars.top + px(20), bars.right + side, bars.bottom + px(28)).also { this@MainActivity.right = it }, half)
+                addView(scroll(r, px(22), bars.top + px(20), bars.right + side, bars.bottom + px(28)).also { this@MainActivity.right = it }, half())
             }
             else -> LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -719,8 +719,8 @@ class MainActivity : Activity() {
                 addView(across {
                     val l = box { b -> findings(held(run), b) }
                     val r = box { b -> val c = held(run); shown(c)?.let { caption(c, it, b) }; strip(c, b); caveats(c, b); foot(c, b); note(c) }
-                    addView(scroll(l, bars.left + side, 0, px(14), bars.bottom + px(28)).also { this@MainActivity.left = it }, half)
-                    addView(scroll(r, px(14), 0, bars.right + side, bars.bottom + px(28)).also { this@MainActivity.right = it }, half)
+                    addView(scroll(l, bars.left + side, 0, px(14), bars.bottom + px(28)).also { this@MainActivity.left = it }, half())
+                    addView(scroll(r, px(14), 0, bars.right + side, bars.bottom + px(28)).also { this@MainActivity.right = it }, half())
                 }, LinearLayout.LayoutParams(-1, 0, 1f))
             }
         }.also { parts["results"] = it; if (c0.run.shots.isEmpty()) parts.remove("now") }
