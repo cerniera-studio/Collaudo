@@ -27,9 +27,9 @@ adb shell run-as $PKG rm -f files/fondo-trace.txt
 shape 823x1920 320 0
 adb shell am start -n $PKG/.MainActivity --es walk fixture-long
 sleep 30; shot deep-cover-upright
-adb shell settings put system user_rotation 1; sleep 30; shot deep-cover-turned
+turn 1; sleep 30; shot deep-cover-turned
 shape 1503x1568 280 0; sleep 32; shot deep-main-upright
-adb shell settings put system user_rotation 1; sleep 32; shot deep-main-turned
+turn 1; sleep 32; shot deep-main-turned
 sleep 8; shot deep-ended
 
 json=$(latest) || json=""
@@ -75,6 +75,6 @@ trace=$(timeout 15 adb shell run-as $PKG cat files/fondo-trace.txt 2>/dev/null |
 echo "$trace" >> deep.txt
 echo "::warning::Fino in fondo trace:%0A$(echo "$trace" | sed ':a;N;$!ba;s/\n/%0A/g')"
 
-adb shell settings put system user_rotation 0
+turn 0
 adb shell wm size reset; adb shell wm density reset
 sleep 3

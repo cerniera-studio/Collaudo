@@ -15,6 +15,9 @@ import com.cerniera.kit.text
 /**
  * The emulator's test page (debug builds only, opened by MainActivity's `--es walk fixture`): one of
  * each fault Collaudo looks for, and one clean button, so the walk can be proved to find them all.
+ *
+ * Its second edition is the next build, for Riscontro: the tiny target is put right, a new small one
+ * (Reset) appears, and the long words are reworded in the same place, which must not read as new.
  */
 class Fixture : Activity() {
     override fun onCreate(saved: Bundle?) {
@@ -35,13 +38,16 @@ class Fixture : Activity() {
 
         // Under the status bar: drawn edge to edge with no inset
         at(button("Under the bar").apply { tag = "bar" }, 24, 0, 200, 40)
-        // Too small to tap
-        at(View(this).apply { background = rounded(Kit.CHAMPAGNE, px(12).toFloat()); isClickable = true; contentDescription = "Tiny"; setOnClickListener {} }, 40, 140, 24, 24)
+        val second = intent.getIntExtra("edition", 1) == 2
+        // Too small to tap, and in the second edition put right
+        val tiny = if (second) 48 else 24
+        at(View(this).apply { background = rounded(Kit.CHAMPAGNE, px(12).toFloat()); isClickable = true; contentDescription = "Tiny"; setOnClickListener {} }, 40, 140, tiny, tiny)
+        if (second) at(button("Reset"), 130, 144, 100, 36)
         // Half off the right edge: laid out 220 dp wide, about 110 shows
         root.addView(button("Half off the edge"), FrameLayout.LayoutParams(px(220), px(56), Gravity.TOP or Gravity.END).apply { topMargin = px(200); rightMargin = -px(110) })
         // Words in a box too short for them
         at(TextView(this).apply {
-            text = "These words run on well past the two lines the box has room for, so the last of them can never be seen, " +
+            text = (if (second) "Reworded, they still run on" else "These words run on") + " well past the two lines the box has room for, so the last of them can never be seen, " +
                 "whichever way round the phone is held and however wide the window grows."
             textSize = 15f; setTextColor(Kit.INK)
         }, 24, 280, 300, 44)

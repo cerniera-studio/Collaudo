@@ -31,6 +31,15 @@ Things the emulator can't show, checked by hand on the Galaxy Z Fold 8 Ultra.
 - [ ] Turning the phone mid-read stops reading, says so, and the shape isn't counted clean for Officina
 - [ ] Switching off "Read every list to the end" in the Workshop gives the old walk, at rest only
 
+## Against the last walk (Riscontro)
+
+- [ ] Walking an app again after a new build opens on what changed, and the counts match what you see in the two builds
+- [ ] A view with a clock or a count in it reads as still there, not as one gone and one new
+- [ ] Hold a finding: the sheet rises with its reason, and the keyboard never covers the field or the button
+- [ ] Main screen upright: the splice between the two builds sits on the crease
+- [ ] Main screen turned, and half-folded on its side: the build before above the crease, this one below
+- [ ] Back closes the question, then the walk, then Collaudo
+
 ## Officina
 
 - [x] After a walk, the app's bench in Officina shows it, and the matching Shapes checks are ticked
