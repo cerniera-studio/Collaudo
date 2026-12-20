@@ -73,6 +73,6 @@ ok = len(b["ASIDE"]) == 1 and b["asking"] == a["asking"] - 1 and "1 set aside" i
 print(("::notice::" if ok else "::error::") + f'Setting aside: "{a["words"]}", then "{b["words"]}" ({b["ASIDE"]})')
 PY
 
-adb shell settings put system user_rotation 0
+turn 0
 adb shell wm size reset; adb shell wm density reset
 sleep 3

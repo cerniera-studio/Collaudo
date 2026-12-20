@@ -15,6 +15,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -213,11 +214,14 @@ class MainActivity : Activity() {
         val keepLeft = left?.scrollY ?: 0
         val keepRight = right?.scrollY ?: 0
         val keepSheet = sheetScroll?.scrollY ?: 0
-        sheetGen++; sheet?.dismiss(); sheet = null; sheetScroll = null; regions.clear(); homeStale = false
+        sheetGen++; dropSheets(); sheet = null; sheetScroll = null; regions.clear(); homeStale = false
         // A question half answered rises again in the new shape, with what was typed
-        val question = asking; askGen++; askSheet?.dismiss(); askSheet = null; asking = null
+        val question = asking; askGen++; askSheet = null; asking = null
         signature = state()
         window.statusBarColor = Kit.GROUND; window.navigationBarColor = Kit.GROUND
+        // The bars' icons in ink by day, ivory by night
+        val ink = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        window.insetsController?.setSystemBarsAppearance(if (Kit.dark) 0 else ink, ink)
         content.removeAllViews()
         runs = Runs.all(this); judged = Judgements.all(this); heldRuns.clear()
         if (chosen != null && runs.none { it.id == chosen }) { chosen = null; opened = false }
@@ -338,6 +342,24 @@ class MainActivity : Activity() {
         }
     }
 
+    /** The sheets that belong to the drawing (the walk, the question), with the views each one laid over it. */
+    private val sheetViews = ArrayList<View>()
+    private val host: ViewGroup get() = findViewById(android.R.id.content)
+
+    private fun laid(show: () -> Sheet): Sheet {
+        val n = host.childCount
+        return show().also { for (i in n until host.childCount) sheetViews += host.getChildAt(i) }
+    }
+
+    /**
+     * Takes them away at once, for a new drawing. Not by lowering them: a fold is several changes in a
+     * moment, and a sheet told to lower before it has risen rose anyway, and stayed under the new one.
+     */
+    private fun dropSheets() {
+        sheetViews.forEach { it.animate().withEndAction(null).cancel(); host.removeView(it) }
+        sheetViews.clear()
+    }
+
     private fun choose(id: Long) {
         chosen = id; fresh(); opened = true
         val run = runs.firstOrNull { it.id == id } ?: return
@@ -353,7 +375,7 @@ class MainActivity : Activity() {
         sheet?.dismiss()
         regions.clear()
         resultsH = (resources.displayMetrics.heightPixels * 0.5f).toInt()
-        sheet = Sheet.show(this, run.title, onClose = {
+        sheet = laid { Sheet.show(this, run.title, onClose = {
             if (gen == sheetGen) { sheet = null; sheetScroll = null; regions.clear(); opened = false; if (homeStale) render() }
         }) { s ->
             val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -361,7 +383,7 @@ class MainActivity : Activity() {
             s.body.addView(box)
             parts["results"] = box
             sheetScroll = s.body.parent as? View
-        }
+        } }
     }
 
     // ---- A walk, held against the one before (Riscontro, 20 Dec 2026) --------------------------
@@ -525,7 +547,7 @@ class MainActivity : Activity() {
         val page = mine?.page?.takeIf { it == 0 || shot?.picture(it) != null } ?: 0
         // Every finding of the walk before wears the colour of what became of it
         val was = if (old) c.entries.flatMap { x -> x.spots.filter { it.shape == s }.mapNotNull { p -> p.was?.let { it to x.standing } } } else emptyList()
-        return FrameView(this, Runs.dir(this, run.id), shot, maxH, page = page, like = pair, missing = "Not walked",
+        return FrameView(this, Runs.dir(this, run.id), shot, maxH, page = page, like = pair, shape = s,
             tint = { f -> if (old) was.firstOrNull { it.first === f }?.let { tone(it.second, f.kind) } ?: Kit.MUTED else tone(c.standing(s, f), f.kind) }).apply {
             focus = mine?.key ?: (if (old) spot?.now else spot?.was)?.key ?: e?.key
             onTapFinding = { f ->
@@ -580,7 +602,7 @@ class MainActivity : Activity() {
             val shot = c.run.shot(s)
             val w = px(if (s == Shape.COVER_UP) 56 else 92)
             fun go() { shape = s; refresh() }
-            film.addView(FrameView(this, dir, shot, px(120), tint = { f -> tone(c.standing(s, f), f.kind) }).apply {
+            film.addView(FrameView(this, dir, shot, px(120), like = c.then?.shot(s), shape = s, tint = { f -> tone(c.standing(s, f), f.kind) }).apply {
                 focus = e?.at(s)?.now?.key ?: e?.key; chosen = s == pick
                 if (shot != null || c.then?.shot(s) != null) setOnClickListener { go() }
                 if (land) land()
@@ -737,7 +759,7 @@ class MainActivity : Activity() {
         asking = q
         val gen = ++askGen
         askSheet?.dismiss()
-        askSheet = Sheet.show(this, if (e.standing == Standing.ASIDE) "Set aside" else "Set it aside", onClose = { if (gen == askGen) { asking = null; askSheet = null } },
+        askSheet = laid { Sheet.show(this, if (e.standing == Standing.ASIDE) "Set aside" else "Set it aside", onClose = { if (gen == askGen) { asking = null; askSheet = null } },
             action = (if (e.standing == Standing.ASIDE) "Keep" else "Set aside") to { s -> judge(Riscontro.judge(e, run, q.reason, q.words, System.currentTimeMillis(), judged), run.pkg); s.dismiss() }) { s ->
             s.body.addView(text("${e.kind.word} · ${e.label}", 16f, Kit.INK, 500))
             s.body.addView(text((e.detail ?: e.spots.first().let { (it.now ?: it.was)!!.detail }) + "\n" + e.shapes.joinToString(", ") { it.title.lowercase() }.replaceFirstChar { it.uppercase() }, 13.5f, Kit.MUTED).apply { setPadding(0, px(4), 0, px(16)) })
@@ -755,7 +777,7 @@ class MainActivity : Activity() {
             if (e.standing == Standing.ASIDE) s.body.addView(primary("Bring it back", filled = false) { judge(judged.filter { it.id != e.judged?.id }, run.pkg); s.dismiss() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(16) })
             aboveKeyboard(s)
             s.body.post { parts["judge"] = (s.body.parent.parent as? View)?.let { button(it, if (e.standing == Standing.ASIDE) "Keep" else "Set aside") } }
-        }
+        } }
     }
 
     /** The button in a sheet's head, for the shapes test. */
@@ -850,6 +872,7 @@ class MainActivity : Activity() {
     /** How far down the shape was read. */
     private fun lowerLine(shot: Shot): String? {
         val l = shot.lower ?: return null
+        if (l.lists == 0 && l.stopped != null) return l.stopped
         val read = if (l.lists == 0) "Nothing here scrolls" else if (l.screens <= 1) "Every list fitted on screen" else "Read to the end: ${l.screens} screenfuls in ${l.lists} list${if (l.lists == 1) "" else "s"}"
         return read + (l.stopped?.let { ". $it" } ?: "")
     }

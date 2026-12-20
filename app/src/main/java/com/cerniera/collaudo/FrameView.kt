@@ -27,7 +27,7 @@ class FrameView(c: Context, private val dir: File, val shot: Shot?, private val 
                 val page: Int = 0,
                 /** A shape that wasn't walked keeps the proportions of this one, its pair in the other walk. */
                 private val like: Shot? = null,
-                private val missing: String = "Not walked",
+                private val shape: Shape? = shot?.shape,
                 private val tint: (Finding) -> Int = { if (it.kind.serious) Kit.ROSSO else Kit.CHAMPAGNE }) : View(c) {
     var focus: String? = null
         set(v) { field = v; invalidate() }
@@ -55,10 +55,13 @@ class FrameView(c: Context, private val dir: File, val shot: Shot?, private val 
     private val frame = RectF()
 
     init {
-        contentDescription = shot?.let { "${it.shape.title}${if (page > 0) ", screenful ${page + 1}" else ""}: " + if (it.findings.isEmpty()) "nothing found" else "${it.findings.size} found" } ?: missing
+        contentDescription = shot?.let { "${it.shape.title}${if (page > 0) ", screenful ${page + 1}" else ""}: " + if (it.findings.isEmpty()) "nothing found" else "${it.findings.size} found" } ?: "${shape?.title ?: "This shape"}: not walked"
     }
 
-    private fun ratio(): Float = (shot ?: like)?.let { it.screenH.toFloat() / it.screenW.coerceAtLeast(1) } ?: 2.2f
+    private fun ratio(): Float = (shot ?: like)?.let { it.screenH.toFloat() / it.screenW.coerceAtLeast(1) } ?: when (shape) {
+        // Never walked in either build: the Fold 8 Ultra's own proportions
+        Shape.COVER_TURNED -> 0.43f; Shape.MAIN_UP, Shape.HALF -> 1.04f; Shape.MAIN_TURNED -> 0.96f; else -> 2.33f
+    }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         val w = MeasureSpec.getSize(widthSpec)
@@ -81,7 +84,7 @@ class FrameView(c: Context, private val dir: File, val shot: Shot?, private val 
         val radius = context.px(if (frame.width() > context.px(200)) 18 else 10).toFloat()
         clip.reset(); clip.addRoundRect(frame, radius, radius, Path.Direction.CW)
         c.save(); c.clipPath(clip)
-        paint.style = Paint.Style.FILL; paint.color = Kit.RAISED
+        paint.style = Paint.Style.FILL; paint.color = Film.UNEXPOSED
         c.drawRect(frame, paint)
         bmp?.let { c.drawBitmap(it, null, frame, Paint(Paint.FILTER_BITMAP_FLAG)) }
         val s = shot
@@ -102,9 +105,9 @@ class FrameView(c: Context, private val dir: File, val shot: Shot?, private val 
             }
         }
         if (s == null || bmp == null) {
-            paint.style = Paint.Style.FILL; paint.color = withAlpha(Kit.MUTED, 0.6f)
-            paint.textAlign = Paint.Align.CENTER; paint.textSize = context.px(11).toFloat()
-            c.drawText(if (s == null) missing else "No picture", frame.centerX(), frame.centerY(), paint)
+            paint.style = Paint.Style.FILL; paint.color = withAlpha(Kit.Fixed.CHAMPAGNE, 0.6f); paint.typeface = Kit.sans(context, 450)
+            paint.textAlign = Paint.Align.CENTER; paint.textSize = minOf(context.px(11).toFloat(), frame.width() / 6f)
+            c.drawText(if (s == null) "Not walked" else "No picture", frame.centerX(), frame.centerY(), paint)
         }
         c.restore()
         // The frame in view carries a champagne edge

@@ -27,9 +27,9 @@ sleep 4; shot home
 # The walk: the test page in front, then each shape in turn
 adb shell am start -n $PKG/.MainActivity --es walk fixture
 sleep 8; shot walk-cover-upright
-adb shell settings put system user_rotation 1; sleep 8; shot walk-cover-turned
+turn 1; sleep 8; shot walk-cover-turned
 shape 1503x1568 280 0; sleep 8; shot walk-main-upright
-adb shell settings put system user_rotation 1; sleep 10; shot walk-main-turned
+turn 1; sleep 10; shot walk-main-turned
 sleep 6; shot walk-ended
 
 json=""

@@ -10,9 +10,9 @@ round() { # EDITION BUILD
   shape 823x1920 320 0
   adb shell am start -n $PKG/.MainActivity --es walk fixture --ei edition "$1" --ei as-build "$2"
   sleep 9
-  adb shell settings put system user_rotation 1; sleep 9
+  turn 1; sleep 9
   shape 1503x1568 280 0; sleep 9
-  adb shell settings put system user_rotation 1; sleep 12
+  turn 1; sleep 12
 }
 round 1 900001
 adb shell run-as $PKG rm -f files/riscontro.json
@@ -36,6 +36,6 @@ if d["BACK"] or d["OPEN"] or d["ASIDE"]: bad.append(f'nothing should have come b
 if d["left"]: bad.append(f'every shape was walked twice, yet left out: {d["left"]}')
 print(("::error::" if bad else "::notice::") + "Riscontro: " + ("; ".join(bad) if bad else d["words"]))
 PY
-adb shell settings put system user_rotation 0
+turn 0
 adb shell wm size reset; adb shell wm density reset
 sleep 3

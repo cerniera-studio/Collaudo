@@ -26,6 +26,8 @@ class Film(c: Context, private val down: Boolean = false, private val spliced: B
     companion object {
         private const val BASE = 0xFF1B1410.toInt()
         private const val BASE_EDGE = 0xFF2A1F18.toInt()
+        /** A frame never exposed: a shade off the film itself. */
+        const val UNEXPOSED = 0xFF32261D.toInt()
         private const val ACROSS = 7f
         private const val ALONG = 5f
         private const val PITCH = 12f

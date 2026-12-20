@@ -17,7 +17,7 @@ sleep 25
 adb shell input keyevent 82
 adb logcat -c
 adb shell settings put system accelerometer_rotation 0
-adb shell settings put system user_rotation 0
+turn 0
 for k in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $k 0; done
 adb shell settings put global hide_error_dialogs 1
 adb shell cmd overlay enable com.android.internal.systemui.navbar.threebutton
@@ -54,12 +54,12 @@ resize 1250; set -- $(read_layout); [ "$1" = true ] && [ "$2" = "$latest" ] \
   && say "::notice::Widened to 1250 px: two panes again, the same walk" \
   || say "::error::Widened to 1250 px: expected two panes with walk $latest, got wide=$1 chosen=$2"
 resize 740
-adb shell settings put system user_rotation 1; sleep 6
+turn 1; sleep 6
 set -- $(read_layout); [ "$2" = "$latest" ] && [ "$3" = True ] \
   && say "::notice::Turned: the walk kept" \
   || say "::error::Turned: the walk was lost (chosen=$2 drawn=$3)"
 shot win-turned
-adb shell settings put system user_rotation 0
+turn 0
 
 adb logcat -d > windows-log.txt
 if grep -A2 "FATAL EXCEPTION" windows-log.txt | grep -q "Process: $PKG"; then say "::error::Collaudo crashed in a pop-up window"; fi
