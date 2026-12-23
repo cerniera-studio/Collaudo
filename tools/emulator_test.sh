@@ -70,7 +70,7 @@ PY
 # Fino in fondo's long page, while the service is still bound (shapes.sh force-stops Collaudo)
 bash tools/deep.sh
 # The page walked as two builds, one held against the other
-bash tools/riscontro.sh
+: > five.txt; for n in 1 2 3 4 5; do bash tools/riscontro.sh; echo "=== pass $n" >> five.txt; cat riscontro.txt >> five.txt; done; cp five.txt riscontro.txt
 bash tools/shapes.sh
 
 adb logcat -d > app-log.txt
