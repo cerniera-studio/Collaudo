@@ -1,0 +1,30 @@
+name: Proof (temporary)
+on:
+  push:
+    branches: [left-behind]
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        which: [old, new]
+        n: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: curl -sSL --fail -o app.apk https://github.com/cerniera-studio/Collaudo/releases/download/build-${{ matrix.which == 'old' && '53' || '56' }}/Collaudo.apk
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        env: { WHICH: "${{ matrix.which }}" }
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swangle_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash tools/proof.sh
