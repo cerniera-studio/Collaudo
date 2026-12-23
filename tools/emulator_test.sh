@@ -70,6 +70,11 @@ PY
 # Fino in fondo's long page, while the service is still bound (shapes.sh force-stops Collaudo)
 bash tools/deep.sh
 # The main screen's taskbar lying on the cover: waited for, not read
+# TEMPORARY proof: the same test on main's build 53, whose failure is expected
+curl -sSL -o old.apk https://github.com/cerniera-studio/Collaudo/releases/download/build-53/Collaudo.apk
+adb install -r -d old.apk; sleep 6
+WAIT=12 bash tools/left_behind.sh | sed 's/::error::/::notice::EXPECTED on build 53: /'; cp left.txt old-left.txt; cp shot-left-behind.png shot-left-behind-53.png
+adb install -r -d Collaudo.apk; sleep 6
 bash tools/left_behind.sh
 # The page walked as two builds, one held against the other
 bash tools/riscontro.sh
