@@ -1,6 +1,7 @@
 package com.cerniera.collaudo
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -113,4 +114,21 @@ class RulesTest {
         assertTrue(Rules.check(listOf(root), emptyList(), screen, d).isEmpty())
     }
 
+
+    // ---- The main screen's taskbar, left on the cover (23 Dec 2026), in the emulator's sizes
+
+    private fun taskbar(w: Int, h: Int, tall: Int) = Bar("taskbar", Box(0, h - tall, w, h))
+
+    @Test fun aTaskbarOnTheCoverIsLeftBehind() {
+        assertTrue(Rules.leftBehind(listOf(taskbar(1920, 823, 105)), Box(0, 0, 1920, 823), 2f))
+        assertTrue(Rules.leftBehind(listOf(taskbar(823, 1920, 105)), Box(0, 0, 823, 1920), 2f))
+    }
+
+    @Test fun onTheMainScreenItBelongs() {
+        assertFalse(Rules.leftBehind(listOf(taskbar(1503, 1568, 105)), Box(0, 0, 1503, 1568), 1.75f))
+        assertFalse(Rules.leftBehind(listOf(taskbar(1568, 1503, 105)), Box(0, 0, 1568, 1503), 1.75f))
+    }
+
+    @Test fun theCoversOwnBarsAreNotWaitedFor() =
+        assertFalse(Rules.leftBehind(listOf(Bar("status bar", Box(0, 0, 1920, 48)), Bar("navigation bar", Box(0, 775, 1920, 823))), Box(0, 0, 1920, 823), 2f))
 }

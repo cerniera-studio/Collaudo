@@ -59,6 +59,8 @@ class Probe : AccessibilityService(), Hinge.Listener {
         /** Times a shape is taken again when the app relaunches during its reading. */
         const val RETAKES = 3
         const val STALE_TRIES = 6
+        /** The longest wait for the main screen's taskbar to leave the cover. If it is still there then, it belongs there. */
+        const val BAR_WAIT_MS = 20_000L
         /** The longest side of a kept picture, in px. */
         const val PICTURE_PX = 1440
 
@@ -74,6 +76,8 @@ class Probe : AccessibilityService(), Hinge.Listener {
         /** Fino in fondo: shapes taken again because the app relaunched while its lists were read. */
         val retakes = HashMap<Shape, Int>()
         var lastNew = SystemClock.uptimeMillis()
+        /** This phone does keep a taskbar on its small screen: waited for once, then read as any other bar. */
+        var barStays = false
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -85,6 +89,8 @@ class Probe : AccessibilityService(), Hinge.Listener {
     private var shapeAt = 0L
     private var quietSince = 0L
     private var capturing = false
+    /** Since when the main screen's taskbar has been in the way on this shape, or 0. */
+    private var barSince = 0L
     /** Reads in a row that came mid-relaunch: after [STALE_TRIES] the frame is taken as it is. */
     private var staleTries = 0
     /** Fino in fondo: reading lower down the lists of the shape just taken. */
@@ -151,13 +157,33 @@ class Probe : AccessibilityService(), Hinge.Listener {
     private fun step(w: Walk) {
         val now = SystemClock.uptimeMillis()
         val s = currentShape()
-        if (s != shape) { shape = s; shapeAt = now; quietSince = now }
+        if (s != shape) { shape = s; shapeAt = now; quietSince = now; barSince = 0L }
         val front = inFront(w.pkg)
         pill?.update(w.shots.keys, s, front, missing(w), reading)
         if (capturing) return
         if (now - w.lastNew > IDLE_MS) { end(save = true); return }
         val settled = now - shapeAt > TURN_MS && (now - quietSince > QUIET_MS || now - shapeAt > MOVING_MS)
-        if (front && settled && (s !in w.shots || again)) { again = false; capture(w, s) }
+        if (front && settled && (s !in w.shots || again) && !barInTheWay(w, s, now)) { again = false; capture(w, s) }
+    }
+
+    /**
+     * True while the main screen's taskbar still lies on the cover after a fold ([Rules.leftBehind]): the
+     * launcher takes it away in its own time. Once it has gone the app settles afresh, as its room has changed.
+     */
+    private fun barInTheWay(w: Walk, s: Shape, now: Long): Boolean {
+        if (w.barStays) return false
+        val (screen, density) = screen()
+        if (!Rules.leftBehind(bars(runCatching { windows }.getOrDefault(emptyList()), screen, density), screen, density)) {
+            if (barSince == 0L) return false
+            trace(s, "the main screen's taskbar has gone, after ${now - barSince} ms")
+            barSince = 0L; shapeAt = now; quietSince = now
+            return true
+        }
+        if (barSince == 0L) { barSince = now; trace(s, "waiting for the main screen's taskbar to leave") }
+        if (now - barSince < BAR_WAIT_MS) return true
+        trace(s, "a taskbar is still here after ${now - barSince} ms: it belongs to this screen")
+        w.barStays = true; barSince = 0L
+        return false
     }
 
     /** What still needs walking, in the order asked. Half-folded can't be reached without a hinge. */
@@ -233,6 +259,7 @@ class Probe : AccessibilityService(), Hinge.Listener {
     private fun taken(w: Walk, s: Shape, shot: Shot) {
         if (walk !== w) return
         w.shots[s] = shot; w.lastNew = SystemClock.uptimeMillis()
+        trace(s, "taken, ${shot.findings.size} to look at")
         capturing = false; reading = false
         pill?.show()
         buzz(VibrationEffect.EFFECT_TICK)
@@ -459,17 +486,18 @@ class Probe : AccessibilityService(), Hinge.Listener {
         val stale get() = nodes.any { it.parent == -1 && (!it.window.contains(it.box, 2) || !screen.contains(it.window, 2)) }
     }
 
+    /** The screen in this shape, in px, and its density. */
     @Suppress("DEPRECATION")
-    private fun read(pkg: String): Read {
+    private fun screen(): Pair<Box, Float> {
         val d = display()
         val p = Point().also { d?.getRealSize(it) }
         val m = DisplayMetrics().also { d?.getRealMetrics(it) }
-        val screen = Box(0, 0, p.x, p.y)
-        val density = if (m.density > 0f) m.density else resources.displayMetrics.density
-        val all = runCatching { windows }.getOrDefault(emptyList())
+        return Box(0, 0, p.x, p.y) to if (m.density > 0f) m.density else resources.displayMetrics.density
+    }
 
-        // System bars: the small system windows along an edge (the shade, when pulled down, is not a bar)
-        val bars = all.filter { it.type == AccessibilityWindowInfo.TYPE_SYSTEM }.mapNotNull { win ->
+    /** System bars: the small system windows along an edge (the shade, when pulled down, is not a bar). */
+    private fun bars(all: List<AccessibilityWindowInfo>, screen: Box, density: Float): List<Bar> =
+        all.filter { it.type == AccessibilityWindowInfo.TYPE_SYSTEM }.mapNotNull { win ->
             val r = Rect().also { win.getBoundsInScreen(it) }
             val b = Box(r.left, r.top, r.right, r.bottom)
             when {
@@ -480,6 +508,11 @@ class Probe : AccessibilityService(), Hinge.Listener {
                 else -> null
             }
         }
+
+    private fun read(pkg: String): Read {
+        val (screen, density) = screen()
+        val all = runCatching { windows }.getOrDefault(emptyList())
+        val bars = bars(all, screen, density)
 
         val nodes = ArrayList<Node>()
         val places = LinkedHashMap<String, Box>()
