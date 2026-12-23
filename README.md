@@ -14,7 +14,7 @@
 | Fault | When |
 |---|---|
 | Cut off | A view past its window or the screen; drawn smaller than it was laid out (its parent clips it); text whose last characters aren't on screen (marked "check the end": Android doesn't say a line was ellipsised) |
-| Under a bar | Words or a tap target with more than a third of itself under the status bar, navigation bar or taskbar |
+| Under a bar | Words or a tap target with more than a third of itself under the status bar, navigation bar or taskbar. After the main screen, the cover is read only once the main screen's taskbar has left it |
 | Too small to tap | A tap target under 48 dp either way, unless a larger tap target around it catches the near miss |
 | Taps overlap | Two tap targets, neither inside the other, sharing a quarter of the smaller |
 

@@ -6,12 +6,23 @@
 source tools/emu.sh
 : > riscontro.txt
 
+# Each shape is held until Collaudo says it has taken it (files/fondo-trace.txt), not for a set time: after
+# the main screen the emulator's launcher can take 15 s or more to clear its taskbar off the cover, and
+# Collaudo rightly waits for that (builds 51 and 53 read First and Second as under it, 20 to 22 Dec)
+took() { # SHAPE
+  for i in $(seq 1 45); do
+    timeout 15 adb shell run-as $PKG cat files/fondo-trace.txt 2>/dev/null | grep -q "^$1: taken" && return 0
+    sleep 1
+  done
+  echo "::warning::Riscontro: $1 wasn't taken within 45 s"
+}
 round() { # EDITION BUILD
+  adb shell run-as $PKG rm -f files/fondo-trace.txt
   shape 823x1920 320 0
   adb shell am start -n $PKG/.MainActivity --es walk fixture --ei edition "$1" --ei as-build "$2"
-  sleep 9
-  turn 1; sleep 9
-  shape 1503x1568 280 0; sleep 9
+  took cover-upright
+  turn 1; took cover-turned
+  shape 1503x1568 280 0; took main-upright
   turn 1
   # The walk ends by itself once the fourth shape is taken
   for i in $(seq 1 20); do
@@ -20,9 +31,11 @@ round() { # EDITION BUILD
   done
   echo "::error::Riscontro: the walk of build $2 never ended" | tee -a riscontro.txt
 }
-round 1 900001
+# What the walk waited for, kept with the result
+said_trace() { echo "Walk $1:" >> riscontro.txt; timeout 15 adb shell run-as $PKG cat files/fondo-trace.txt 2>/dev/null | tee -a riscontro.txt; }
+round 1 900001; said_trace 1
 adb shell run-as $PKG rm -f files/riscontro.json
-round 2 900002
+round 2 900002; said_trace 2
 sleep 5; shot riscontro-ended
 
 said=$(timeout 15 adb shell run-as $PKG cat files/riscontro.json 2>/dev/null)
