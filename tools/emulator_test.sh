@@ -70,7 +70,18 @@ PY
 # Fino in fondo's long page, while the service is still bound (shapes.sh force-stops Collaudo)
 bash tools/deep.sh
 # The main screen's taskbar lying on the cover: waited for, not read
-bash tools/left_behind.sh
+# TEMPORARY proof: the same test at three speeds on main's build 53, then on this one
+curl -sSL -o old.apk https://github.com/cerniera-studio/Collaudo/releases/download/build-53/Collaudo.apk
+: > all-left.txt
+for apk in old.apk Collaudo.apk; do
+  adb install -r -d $apk; sleep 6; w=45; [ $apk = old.apk ] && w=20
+  for duty in "0.05 0.45 28" "0.15 0.35 32" "0.02 0.25 48"; do
+    set -- $duty
+    WAIT=$w RUN=$1 REST=$2 BEATS=$3 bash tools/left_behind.sh | sed "s/::error::/::notice::$apk $duty RED: /; s/::notice::Left/::notice::$apk $duty: Left/"
+    { echo "##### $apk $duty"; cat left.txt; } >> all-left.txt
+  done
+done
+sed 's/::error::/ERROR /' all-left.txt > left.txt
 # The page walked as two builds, one held against the other
 bash tools/riscontro.sh
 bash tools/shapes.sh
