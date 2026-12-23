@@ -117,6 +117,7 @@ jobs:
             walk.txt
             shapes.txt
             deep.txt
+            left.txt
             riscontro.txt
             windows.txt
             pictures.txt
@@ -134,6 +135,7 @@ jobs:
             walk.txt
             shapes.txt
             deep.txt
+            left.txt
             riscontro.txt
             windows.txt
             app-log.txt
