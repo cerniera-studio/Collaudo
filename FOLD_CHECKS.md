@@ -29,7 +29,7 @@ Things the emulator can't show, checked by hand on the Galaxy Z Fold 8 Ultra.
 - [x] While a shape's lists are read, the pill says "Hold still: reading to the end", and each list is back at the top before the next shape is asked for
 - [x] A long list (Fold Widgets' settings, Nodo's knots) is read in a few seconds, not tens
 - [ ] A fault lower down shows its own screenful when chosen in the results
-- [ ] Turning the phone mid-read stops reading, says so, and the shape isn't counted clean for Officina
+- [x] Turning the phone mid-read stops reading, says so, and the shape isn't counted clean for Officina
 - [ ] Switching off "Read every list to the end" in the Workshop gives the old walk, at rest only
 
 ## Against the last walk (Riscontro)
