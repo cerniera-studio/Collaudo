@@ -20,6 +20,7 @@ Things the emulator can't show, checked by hand on the Galaxy Z Fold 8 Ultra.
 
 - [ ] Riserva on the main screen turned: Power saving, which the emulator wrongly flagged, is not flagged here
 - [x] Bars: the status bar on the cover and the taskbar on the main screen are read as bars
+- [ ] A walk begun on the main screen, then folded and turned: nothing on the cover reads as under the taskbar, and the cover shapes are taken without a long wait
 - [x] No false "cut off" on long text that wraps normally
 
 ## To the end (Fino in fondo)

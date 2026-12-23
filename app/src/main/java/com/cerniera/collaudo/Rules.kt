@@ -81,6 +81,17 @@ object Rules {
     /** A wordless tap target covering this much of its window is a scrim, left out of the overlap check. */
     const val SCRIM_SHARE = 0.9f
 
+    /** Android gives a taskbar only to screens at least this wide at their narrowest: the main screen, never the cover. */
+    const val TASKBAR_MIN_DP = 600f
+
+    /**
+     * A taskbar on a screen too small to have one: the main screen's, not yet taken away after the fold
+     * (23 Dec 2026). It lay over the foot of the turned cover for some seconds while the launcher caught up,
+     * and whatever was beneath it read as under a bar in one walk and not in the next.
+     */
+    fun leftBehind(bars: List<Bar>, screen: Box, density: Float): Boolean =
+        min(screen.w, screen.h) / density < TASKBAR_MIN_DP && bars.any { it.name == "taskbar" }
+
     /** How far a tap target falls short of 48 dp, both ways together, in dp. */
     fun short(b: Box, density: Float) = max(0f, MIN_TAP_DP - b.w / density) + max(0f, MIN_TAP_DP - b.h / density)
 
