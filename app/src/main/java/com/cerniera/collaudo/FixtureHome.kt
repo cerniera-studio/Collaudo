@@ -13,8 +13,9 @@ import android.os.Bundle
 import android.util.Log
 import android.util.SizeF
 import android.view.View
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.RemoteViews
 import com.cerniera.kit.Cornice
@@ -34,7 +35,6 @@ import com.cerniera.kit.px
  */
 class FixtureHome : Activity() {
     private lateinit var host: AppWidgetHost
-    private lateinit var strip: LinearLayout
     private val hung = ArrayList<Pair<Int, AppWidgetProviderInfo>>()
 
     override fun onCreate(saved: Bundle?) {
@@ -74,7 +74,7 @@ class FixtureHome : Activity() {
         laid = d.widthPixels to d.heightPixels
         Log.i("Collaudo", "test home laid for $laid")
         val pageW = d.widthPixels; val wide = d.widthPixels > d.heightPixels
-        strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(Kit.GROUND) }
+        val pages = Pages(this).apply { setBackgroundColor(Kit.GROUND) }
         hung.chunked(2).forEach { two ->
             val page = LinearLayout(this).apply { orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL; setPadding(px(20), px(40), px(20), px(24)) }
             val w = if (wide) (pageW - px(56)) / 2 else pageW - px(40)
@@ -84,12 +84,29 @@ class FixtureHome : Activity() {
                 v.updateAppWidgetSize(Bundle(), listOf(SizeF(w / d.density, h / d.density)))
                 page.addView(v, LinearLayout.LayoutParams(w, h).apply { if (wide) marginEnd = px(16) else bottomMargin = px(16) })
             }
-            strip.addView(page, LinearLayout.LayoutParams(pageW, -1))
+            pages.addView(page, FrameLayout.LayoutParams(-1, -1))
         }
-        setContentView(FrameLayout(this).apply {
-            setBackgroundColor(Kit.GROUND)
-            addView(HorizontalScrollView(this@FixtureHome).apply { isHorizontalScrollBarEnabled = false; addView(strip) }, FrameLayout.LayoutParams(-1, -1))
-        })
+        pages.show(0)
+        setContentView(pages)
+    }
+
+    /** The home pages, one in view at a time, turned through accessibility as a launcher's are. */
+    private class Pages(c: Context) : FrameLayout(c) {
+        private var at = 0
+        fun show(n: Int) { at = n; for (i in 0 until childCount) getChildAt(i).visibility = if (i == n) View.VISIBLE else View.INVISIBLE }
+        override fun getAccessibilityClassName(): CharSequence = "com.cerniera.collaudo.ViewPager"
+        override fun onInitializeAccessibilityNodeInfo(i: AccessibilityNodeInfo) {
+            super.onInitializeAccessibilityNodeInfo(i)
+            i.isScrollable = childCount > 1
+            if (at < childCount - 1) i.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
+            if (at > 0) i.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
+        }
+        override fun performAccessibilityAction(action: Int, args: Bundle?): Boolean {
+            val to = when (action) { AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> at + 1; AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> at - 1; else -> return super.performAccessibilityAction(action, args) }
+            if (to !in 0 until childCount) return false
+            show(to); sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_SCROLLED)
+            return true
+        }
     }
 }
 

@@ -25,6 +25,8 @@ took cover-upright; turn 1; took cover-turned
 shape 1503x1568 280 0; took main-upright
 turn 1; took main-turned
 sleep 6; shot cornice-ended
+# If a shape was never finished, end the walk with what it has, so there is something to read
+adb shell am start -n $PKG/.MainActivity --es walk stop >/dev/null; sleep 6
 latest > cornice.json
 id=$(python3 -c "import json;print(json.load(open('cornice.json'))['id'])" 2>/dev/null)
 pics=$(timeout 15 adb shell run-as $PKG ls files/runs/$id 2>/dev/null | tr -d '\r')
