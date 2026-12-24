@@ -22,14 +22,17 @@ data class Hung(
 /** One run of a widget's words, where it stands on the screen. [shown] is as much of [box] as can be seen. */
 data class Said(val text: String, val box: Box, val shown: Box, val full: String? = null, val mid: Boolean = false,
                 /** In a list's row half scrolled out of view, which is no fault. */
-                val scrolling: Boolean = false)
+                val scrolling: Boolean = false,
+                /** On something pictured in the widget (a book's jacket), where words may cross by design. */
+                val art: Boolean = false)
 
 /**
  * Cornice ("a frame; the moulding a picture hangs in", 24 Dec 2026): the family's widgets checked as they hang on
  * the home screens, with the real music, diary and weather in them. A widget is a picture, so its words are what
  * the app that drew it says they are (the Kit's Cornice), laid here where the launcher really shows that picture.
  *
- * - **Words collide:** two runs of words whose ink overlaps by more than [TOUCH_DP] both ways.
+ * - **Words collide:** two runs of words whose ink overlaps by more than [TOUCH_DP] both ways. (Not two on one book's
+ *   jacket, a picture whose words may cross by design; one of those and one of the widget's own still counts.)
  * - **Past the frame:** ink more than [PAST_DP] beyond the widget's own edge, or cut away before it reached the glass.
  * - **Cut short:** shortened part way through a word ("Meeting wi…").
  * - **Ends early:** shortened between words ("Meeting with…"), which is how a long title is meant to end; less serious.
@@ -72,7 +75,7 @@ object Hang {
         if (short && node.t <= list!!.t + 2) oy = node.b - tall
         fun box(l: Float, t: Float, r: Float, b: Float) = Box((ox + l * sx).roundToInt(), (oy + t * sy).roundToInt(), (ox + r * sx).roundToInt(), (oy + b * sy).roundToInt())
         return part.words.map { w ->
-            Said(w.text, box(w.l, w.t, w.r, w.b), box(w.sl, w.st, w.sr, w.sb).intersect(node), w.full, w.mid, short)
+            Said(w.text, box(w.l, w.t, w.r, w.b), box(w.sl, w.st, w.sr, w.sb).intersect(node), w.full, w.mid, short, w.art)
         // A row's words wholly scrolled away are not on the screen at all
         }.filter { !(it.scrolling && it.shown.empty) }
     }
@@ -114,7 +117,7 @@ object Hang {
             if (a.empty) continue
             var worst = -1; var most = 0f
             for (j in words.indices) {
-                if (j == i || (j < i && j in told)) continue
+                if (j == i || (j < i && j in told) || (words[i].art && words[j].art)) continue
                 val b = words[j].shown.intersect(widget.box); val o = a.intersect(b)
                 if (o.empty || o.w <= touch || o.h <= touch) continue
                 val share = 100f * o.area / min(a.area, b.area)

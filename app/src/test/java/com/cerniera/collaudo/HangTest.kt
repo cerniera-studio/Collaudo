@@ -48,6 +48,12 @@ class HangTest {
         assertEquals("Weather · Forecast·42", Hang.widgetOf(f.key))
     }
 
+    @Test fun `words may cross on a book's jacket, but not with the widget's own`() {
+        val d = said("D", 120, 120, 240, 220).copy(art = true); val title = said("A Long Read", 130, 140, 230, 170).copy(art = true)
+        assertTrue(check(d, title).isEmpty())
+        assertEquals(1, check(title, said("9 min left", 200, 150, 300, 180)).size)
+    }
+
     @Test fun `past the frame, by how much and on which side`() {
         val f = check(said("Running on", 420, 120, 540, 150)).single()
         assertEquals(Kind.PAST, f.kind); assertEquals("runs 20 dp past the right edge", f.detail); assertEquals(33f, f.bad, 1f)
