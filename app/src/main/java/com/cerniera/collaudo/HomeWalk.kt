@@ -1,5 +1,6 @@
 package com.cerniera.collaudo
 
+import android.appwidget.AppWidgetManager
 import android.graphics.Rect
 import android.net.Uri
 import android.os.SystemClock
@@ -72,6 +73,14 @@ internal class HomeWalk(private val p: Probe, private val w: Probe.Walk, private
             // Collaudo's own test widget counts only on the test page
             .filter { it != p.packageName || p.packageName in homes }
     }.getOrDefault(emptyList())
+
+    /** Family apps with a widget on offer whose build is from before Cornice: named even if their widgets are never come upon. */
+    private val dumb: List<String> by lazy {
+        val speak = apps().toSet()
+        runCatching { AppWidgetManager.getInstance(p).installedProviders.map { it.provider.packageName }.distinct() }.getOrDefault(emptyList())
+            .filter { FamilyRules.isFamily(it) && it !in speak && it != p.packageName }.map { name(it) }.sorted()
+    }
+    private fun old(app: String) = "this build doesn’t say its words yet, so update $app"
 
     fun tapped() { if (shape != null && shape in w.shots) again = true else enough = true }
 
@@ -160,6 +169,7 @@ internal class HomeWalk(private val p: Probe, private val w: Probe.Walk, private
         val names = placed.orEmpty()
         val unmet = expected.filter { "$it" !in read }.map { names[it] ?: "widget $it" }
         read.values.filter { !it.spoke }.groupBy { it.why!! }.forEach { (why, l) -> notes += "${l.map { it.title }.distinct().joinToString(", ")}: $why" }
+        dumb.forEach { a -> if (notes.none { it.endsWith(old(a)) }) notes += "$a: ${old(a)}" }
         if (unmet.isNotEmpty()) notes += "Not met on this screen: ${unmet.joinToString(", ")}"
         // The screen this shape was walked on, even when the phone has already been turned
         val (sw, sh) = size ?: (screen.w to screen.h)
@@ -198,7 +208,7 @@ internal class HomeWalk(private val p: Probe, private val w: Probe.Walk, private
                         val spoken = v.tag?.let { said(v.pkg, it) }
                         val title = spoken?.title?.ifBlank { null } ?: v.tag?.let { placed?.get(it.id) } ?: name(v.pkg)
                         val missing = when {
-                            v.tag == null -> "this build doesn’t say its words yet, so update ${name(v.pkg)}"
+                            v.tag == null -> old(name(v.pkg))
                             spoken == null -> "its words weren’t there to read"
                             else -> null
                         }
