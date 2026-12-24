@@ -36,7 +36,9 @@ internal class HomeWalk(private val p: Probe, private val w: Probe.Walk, private
         const val REST_MS = 700L
         /** With nothing new for this long, the next page is turned to. */
         const val TURN_AFTER_MS = 1600L
-        const val MAX_TURNS = 12
+        const val MAX_TURNS = 30
+        /** Times in a row a page may fail to turn before that is taken for the end. */
+        const val MISSES = 3
     }
 
     private var shape: Shape? = null
@@ -54,6 +56,7 @@ internal class HomeWalk(private val p: Probe, private val w: Probe.Walk, private
     private var onward = true
     private var turns = 0
     private var spent = false
+    private var misses = 0
     /** What the page held when it was last turned: the same again, and the launcher only said it had turned. */
     private var turnedFrom: Set<String>? = null
     private var busy = false
@@ -127,13 +130,20 @@ internal class HomeWalk(private val p: Probe, private val w: Probe.Walk, private
             return keep()
         }
         if (!spent && now - newAt > TURN_AFTER_MS) {
-            val here = seen.map { it.key }.toSet()
-            // Marked widgets only: two from before Cornice in one place on two pages can't be told apart
-            if (here.isNotEmpty() && here == turnedFrom && seen.all { it.tag != null }) { if (onward) onward = false else { spent = true; return } }
-            turnedFrom = here
             p.trace(s, "home: this page holds ${seen.joinToString(", ") { "${it.key} at ${it.box}" }.ifEmpty { "nothing" }}; read ${read.keys}")
-            if (turn()) { newAt = now; p.touched(); return }
-            spent = true
+            newAt = now
+            val here = seen.map { it.key }.toSet()
+            // Said to have turned, but the same widgets are here: marked ones only, as two from before Cornice in one
+            // place on two pages can't be told apart
+            val stuck = turnedFrom != null && here.isNotEmpty() && here == turnedFrom && seen.all { it.tag != null }
+            turnedFrom = null
+            when (if (stuck) Turn.MISSED else turn()) {
+                Turn.TURNED -> { if (!stuck) misses = 0; turnedFrom = here; p.touched() }
+                Turn.END -> last(s)
+                // A launcher busy after a fold can be deaf for a moment: asked again before this end is believed
+                Turn.MISSED -> if (++misses >= MISSES) last(s)
+            }
+            return
         }
         val count = "${expected.size - left.size} of ${expected.size}"
         p.pill?.home(if (spent) "$count widgets read. Swipe to another page, or tap if that’s all" else "Reading your widgets: $count", w.shots.size, missing.size)
@@ -141,7 +151,7 @@ internal class HomeWalk(private val p: Probe, private val w: Probe.Walk, private
 
     private fun clear(s: Shape, now: Long) {
         shape = s; read.clear(); findings.clear(); pages.clear(); first = null; notes.clear(); restedAt = HashMap()
-        newAt = 0L; onward = true; turns = 0; spent = false; turnedFrom = null; again = false; enough = false; size = null
+        newAt = 0L; onward = true; turns = 0; spent = false; misses = 0; turnedFrom = null; again = false; enough = false; size = null
         // Asked again in each shape: a launcher may keep another set of widgets for each screen
         asked = false
         p.trace(s, "home: looking")
@@ -295,9 +305,19 @@ internal class HomeWalk(private val p: Probe, private val w: Probe.Walk, private
         for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, out, depth + 1) }
     }
 
-    /** Turns to the next home page, there and then back, where the launcher offers it. False once there is nowhere left to turn. */
-    private fun turn(): Boolean {
-        if (turns++ >= MAX_TURNS) return false
+    private enum class Turn { TURNED, END, MISSED }
+
+    /** No further this way: back the other way, or, that done too, no more turning. */
+    private fun last(s: Shape) {
+        misses = 0
+        p.trace(s, if (onward) "home: that was the last page this way" else "home: no more pages")
+        if (onward) onward = false else spent = true
+    }
+
+    /** Turns to the next home page, there and then back, where the launcher offers it. */
+    private fun turn(): Turn {
+        val s = shape ?: return Turn.MISSED
+        if (turns++ >= MAX_TURNS) { onward = false; return Turn.END }
         val (screen, _) = p.screen()
         fun pager(n: AccessibilityNodeInfo, depth: Int): AccessibilityNodeInfo? {
             if (depth > 30 || n.viewIdResourceName?.endsWith(":id/root") == true) return null
@@ -309,12 +329,14 @@ internal class HomeWalk(private val p: Probe, private val w: Probe.Walk, private
             for (i in 0 until n.childCount) n.getChild(i)?.let { c -> pager(c, depth + 1)?.let { return it } }
             return null
         }
-        val root = home() ?: return false
-        val view = pager(root, 0) ?: return false.also { p.trace(shape!!, "home: ${root.packageName} offers no page to turn") }
-        val forth = AccessibilityNodeInfo.ACTION_SCROLL_FORWARD; val back = AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
-        if (onward && runCatching { view.performAction(forth) }.getOrDefault(false)) return true.also { p.trace(shape!!, "home: turned on a page") }
-        onward = false
-        return runCatching { view.performAction(back) }.getOrDefault(false).also { p.trace(shape!!, if (it) "home: turned back a page" else "home: no more pages") }
+        val root = home() ?: return Turn.MISSED
+        val view = pager(root, 0)
+        if (view == null || !runCatching { view.refresh() }.getOrDefault(false)) { p.trace(s, "home: ${root.packageName} offers no page to turn"); return Turn.MISSED }
+        val way = if (onward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        // At its last page a launcher stops offering to go further
+        if (view.actionList.none { it.id == way }) return Turn.END
+        return if (runCatching { view.performAction(way) }.getOrDefault(false)) { p.trace(s, "home: turned ${if (onward) "on" else "back"} a page"); Turn.TURNED }
+            else { p.trace(s, "home: the page wouldn't turn"); Turn.MISSED }
     }
 
     // ---- Asking the apps -----------------------------------------------------------------------

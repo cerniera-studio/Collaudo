@@ -65,17 +65,17 @@ class FixtureHome : Activity() {
     override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); Kit.follow(this); lay() }
 
     /** The room the pages were last laid for: a change that leaves it alone (the emulator sends many) leaves them where they are. */
-    private var laid = 0 to 0
+    private var laid = 0
     private var page = 0
 
     /** Two widgets a page, one above the other, or side by side where the page is wide. */
     private fun lay() {
         val d = resources.displayMetrics
-        if (laid == d.widthPixels to d.heightPixels) return
-        laid = d.widthPixels to d.heightPixels
+        // By its width alone: the main screen's taskbar comes and goes, and takes only height
+        if (laid == d.widthPixels) return
+        laid = d.widthPixels; page = 0
         Log.i("Collaudo", "test home laid for $laid")
-        val pageW = d.widthPixels; val wide = d.widthPixels > d.heightPixels
-        // Laid again (the main screen's taskbar comes and goes), it stays on the page it was on
+        val pageW = d.widthPixels; val wide = d.widthPixels > d.heightPixels * 1.3f
         val pages = Pages(this) { page = it }.apply { setBackgroundColor(Kit.GROUND) }
         hung.chunked(2).forEach { two ->
             val sheet = LinearLayout(this).apply { orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL; setPadding(px(20), px(40), px(20), px(24)) }
