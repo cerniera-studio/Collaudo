@@ -32,6 +32,21 @@ Hold a finding to **set it aside**: Meant, False alarm or Later, with a few word
 
 Collaudo keeps the newest 24 walks, and never fewer than each app needs to be held against its last build.
 
+## Your home screens (Cornice)
+
+The first row, **Home screens**, walks the widgets themselves: every Cerniera widget where it hangs, on the cover and the main screen, each upright and turned, with your own music, diary and weather in it. In each shape Collaudo waits for each widget to come to rest, takes a picture and checks its words, then turns to the next page where the launcher lets it (otherwise it asks for a swipe). The cards of a stack are read as they come round. A shape is done when every widget the launcher holds has been read; tap the pill when some of them belong to the other screen, which the next walk then knows. Hold the pill to finish.
+
+| Fault | When |
+|---|---|
+| **Words collide** (red) | The ink of two runs of words overlaps by more than 1.5 dp both ways. Two on one book's jacket may cross by design |
+| **Past the frame** (red) | Ink more than 1 dp beyond the widget's edge, or cut away before it reached the glass |
+| **Cut short** (red) | Shortened inside a word: "Meeting wi…" |
+| **Ends early** (champagne) | Shortened on a whole word: "Meeting with…" |
+
+A widget is a picture, so its words are what the app that drew it says they are: the Kit's `Cornice` notes each word as it is drawn, marks the picture with the widget and size on show, and answers Collaudo alone (known by its signing certificate). A widget that can't say its words, or that wasn't met, is named, and the walk then says "Part read", never "Clean". Not checked: rows of the diary scrolled out of sight. The report you share holds the words it found fault with, so it can hold a diary entry. These walks aren't handed to Officina.
+
+The plain parts are in `Hang.kt`, tested on every build; the walking is in `HomeWalk.kt`. The emulator test (`tools/cornice.sh`) hosts every family widget on a stand-in home screen (`FixtureHome`), beside a test widget with one of each fault and a clean one.
+
 ## Results
 
 The two builds share one strip of film, spliced at the crease on the main screen: the build before on the left and this one on the right, or above and below when turned. On the cover, one large frame and a switch between the builds. Faults are outlined by where they stand (rosso: new or come back; champagne: still there; green, in the build before: gone; grey: set aside). Choose a fault and the same view is ringed in every frame where it appears, in both builds. **The numbers** (boxes, sizes, densities) stay folded until opened. **Share the report** gives plain words to paste into a chat.
