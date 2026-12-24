@@ -118,6 +118,9 @@ jobs:
           api-level: 33
           arch: x86_64
           target: google_apis
+          # A phone's own screen at boot: Android caps a widget's pictures by it, and the default one is so small that
+          # real widgets were refused
+          profile: pixel_6
           emulator-options: -no-window -gpu swangle_indirect -noaudio -no-boot-anim
           disable-animations: true
           script: bash tools/emulator_test.sh && bash tools/windows.sh

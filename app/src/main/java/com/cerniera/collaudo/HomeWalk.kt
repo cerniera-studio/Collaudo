@@ -78,10 +78,10 @@ internal class HomeWalk(private val p: Probe, private val w: Probe.Walk, private
     }.getOrDefault(emptyList())
 
     /** Family apps with a widget on offer whose build is from before Cornice: named even if their widgets are never come upon. */
+    private val speakers: Set<String> by lazy { apps().toSet() }
     private val dumb: List<String> by lazy {
-        val speak = apps().toSet()
         runCatching { AppWidgetManager.getInstance(p).installedProviders.map { it.provider.packageName }.distinct() }.getOrDefault(emptyList())
-            .filter { FamilyRules.isFamily(it) && it !in speak && it != p.packageName }.map { name(it) }.sorted()
+            .filter { FamilyRules.isFamily(it) && it !in speakers && it != p.packageName }.map { name(it) }.sorted()
     }
     private fun old(app: String) = "this build doesn’t say its words yet, so update $app"
 
@@ -218,6 +218,7 @@ internal class HomeWalk(private val p: Probe, private val w: Probe.Walk, private
                         val spoken = v.tag?.let { said(v.pkg, it) }
                         val title = spoken?.title?.ifBlank { null } ?: v.tag?.let { placed?.get(it.id) } ?: name(v.pkg)
                         val missing = when {
+                            v.tag == null && v.pkg in speakers -> "nothing has been drawn in it"
                             v.tag == null -> old(name(v.pkg))
                             spoken == null -> "its words weren’t there to read"
                             else -> null

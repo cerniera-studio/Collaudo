@@ -63,6 +63,7 @@ set -- $(middle first-finding)
 x=$1; y=$2
 # Held again if the question didn't rise: on a slow emulator a hold can be lost while the walk is still being drawn
 for try in 1 2 3; do
+  echo "Hold $try at $x,$y; in front: $(adb shell dumpsys window | grep -m1 mCurrentFocus | tr -d '\r')" | tee -a shapes.txt
   adb shell input swipe "$x" "$y" "$x" "$y" 1400; sleep 4
   set -- $(middle judge); [ -n "$1" ] && break
 done
