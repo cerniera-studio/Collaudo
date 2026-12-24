@@ -53,6 +53,8 @@ internal class HomeWalk(private val p: Probe, private val w: Probe.Walk, private
     private var onward = true
     private var turns = 0
     private var spent = false
+    /** What the page held when it was last turned: the same again, and the launcher only said it had turned. */
+    private var turnedFrom: Set<String>? = null
     private var busy = false
     private var again = false
     private var enough = false
@@ -83,7 +85,7 @@ internal class HomeWalk(private val p: Probe, private val w: Probe.Walk, private
         if (busy) return
         if (!asked) { asked = true; p.io.execute { placed = ask() } }
         val missing = p.missing(w)
-        val front = p.rootInActiveWindow?.packageName?.toString() in homes
+        val front = home() != null
         if (s == Shape.HALF) { p.pill?.home("Open the phone flat, or close it", w.shots.size, missing.size); return }
         if (s in w.shots) {
             if (!again) { p.pill?.home(missing.firstOrNull()?.ask ?: "Done", w.shots.size, missing.size); return }
@@ -116,6 +118,10 @@ internal class HomeWalk(private val p: Probe, private val w: Probe.Walk, private
             return keep()
         }
         if (!spent && now - newAt > TURN_AFTER_MS) {
+            val here = seen.map { it.key }.toSet()
+            // Marked widgets only: two from before Cornice in one place on two pages can't be told apart
+            if (here.isNotEmpty() && here == turnedFrom && seen.all { it.tag != null }) { if (onward) onward = false else { spent = true; return } }
+            turnedFrom = here
             p.trace(s, "home: this page holds ${seen.joinToString(", ") { "${it.key} at ${it.box}" }.ifEmpty { "nothing" }}; read ${read.keys}")
             if (turn()) { newAt = now; p.touched(); return }
             spent = true
@@ -126,7 +132,7 @@ internal class HomeWalk(private val p: Probe, private val w: Probe.Walk, private
 
     private fun clear(s: Shape, now: Long) {
         shape = s; read.clear(); findings.clear(); pages.clear(); first = null; notes.clear(); restedAt = HashMap()
-        newAt = 0L; onward = true; turns = 0; spent = false; again = false; enough = false; size = null
+        newAt = 0L; onward = true; turns = 0; spent = false; turnedFrom = null; again = false; enough = false; size = null
         // Asked again in each shape: a launcher may keep another set of widgets for each screen
         asked = false
         p.trace(s, "home: looking")
@@ -153,7 +159,7 @@ internal class HomeWalk(private val p: Probe, private val w: Probe.Walk, private
         val (screen, density) = p.screen()
         val names = placed.orEmpty()
         val unmet = expected.filter { "$it" !in read }.map { names[it] ?: "widget $it" }
-        read.values.filter { !it.spoke }.groupBy { it.why!! }.forEach { (why, l) -> notes += "${l.joinToString(", ") { it.title }}: $why" }
+        read.values.filter { !it.spoke }.groupBy { it.why!! }.forEach { (why, l) -> notes += "${l.map { it.title }.distinct().joinToString(", ")}: $why" }
         if (unmet.isNotEmpty()) notes += "Not met on this screen: ${unmet.joinToString(", ")}"
         // The screen this shape was walked on, even when the phone has already been turned
         val (sw, sh) = size ?: (screen.w to screen.h)
@@ -235,6 +241,16 @@ internal class HomeWalk(private val p: Probe, private val w: Probe.Walk, private
         return whole.filterIndexed { i, a -> whole.drop(i + 1).none { b -> a.box.intersect(b.box).area > a.box.area / 2 } }.distinctBy { it.key }
     }
 
+    /**
+     * The launcher's own view, when the home screen is in front: the active window, or else the topmost app's, as
+     * Android can name no window active for a while after a fold.
+     */
+    private fun home(): AccessibilityNodeInfo? {
+        p.rootInActiveWindow?.let { r -> if (r.packageName?.toString() in homes) return r }
+        return runCatching { p.windows }.getOrDefault(emptyList()).filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            .maxByOrNull { it.layer }?.root?.takeIf { it.packageName?.toString() in homes }
+    }
+
     private fun box(n: AccessibilityNodeInfo) = Rect().also { n.getBoundsInScreen(it) }.let { Box(it.left, it.top, it.right, it.bottom) }
 
     private fun walk(n: AccessibilityNodeInfo, out: MutableList<Seen>, depth: Int) {
@@ -283,7 +299,7 @@ internal class HomeWalk(private val p: Probe, private val w: Probe.Walk, private
             for (i in 0 until n.childCount) n.getChild(i)?.let { c -> pager(c, depth + 1)?.let { return it } }
             return null
         }
-        val root = p.rootInActiveWindow ?: return false
+        val root = home() ?: return false
         val view = pager(root, 0) ?: return false.also { p.trace(shape!!, "home: ${root.packageName} offers no page to turn") }
         val forth = AccessibilityNodeInfo.ACTION_SCROLL_FORWARD; val back = AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
         if (onward && runCatching { view.performAction(forth) }.getOrDefault(false)) return true.also { p.trace(shape!!, "home: turned on a page") }

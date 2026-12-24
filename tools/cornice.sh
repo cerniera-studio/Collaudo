@@ -9,11 +9,11 @@ source tools/emu.sh
 : > cornice.txt
 say() { echo "$1" | tee -a cornice.txt; }
 took() { # SHAPE
-  for i in $(seq 1 170); do
+  for i in $(seq 1 240); do
     timeout 15 adb shell run-as $PKG cat files/fondo-trace.txt 2>/dev/null | grep -q "^$1: taken" && return 0
     sleep 1
   done
-  say "::warning::Cornice: $1 wasn't taken within 170 s"
+  say "::warning::Cornice: $1 wasn't taken within 240 s"
 }
 latest() { for t in $(seq 1 10); do o=$(timeout 15 adb shell run-as $PKG cat files/runs/latest.json 2>/dev/null); case "$o" in "{"*) echo "$o"; return;; esac; sleep 2; done; }
 
@@ -75,8 +75,8 @@ shape 823x1920 320 0
 adb shell am start -n $PKG/.MainActivity --es walk home-screens
 took cover-upright; shot cornice-launcher
 timeout 15 adb shell run-as $PKG cat files/fondo-trace.txt >> cornice.txt
-# Any walk begun now ends this one, keeping what it has
-adb shell am start -n $PKG/.MainActivity --es walk fixture >/dev/null; sleep 3
+# Ended by hand, keeping what it has; its results open, so the next walk isn't begun beneath them
+adb shell am start -n $PKG/.MainActivity --es walk stop >/dev/null; sleep 8
 latest | python3 -c "
 import sys, json
 r = json.load(sys.stdin); s = r['shots'][0]

@@ -178,6 +178,7 @@ class MainActivity : Activity() {
             val p = Probe.live ?: return@let
             // The real launcher after the test page: the page's widgets are let go first
             if (what == Hang.PKG) FixtureHome.forget(this)
+            if (what == "stop") { p.end(save = true); return@let }
             if (what == "fixture") {
                 p.begin(packageName, asBuild = i.getIntExtra("as-build", 0).takeIf { it > 0 }?.toLong())
                 startActivity(Intent(this, Fixture::class.java).putExtra("edition", i.getIntExtra("edition", 1)))

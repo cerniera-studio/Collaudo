@@ -64,9 +64,15 @@ class FixtureHome : Activity() {
     override fun onStop() { super.onStop(); runCatching { host.stopListening() } }
     override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); Kit.follow(this); lay() }
 
+    /** The room the pages were last laid for: a change that leaves it alone (the emulator sends many) leaves them where they are. */
+    private var laid = 0 to 0
+
     /** Two widgets a page, one above the other, or side by side where the page is wide. */
     private fun lay() {
         val d = resources.displayMetrics
+        if (laid == d.widthPixels to d.heightPixels) return
+        laid = d.widthPixels to d.heightPixels
+        Log.i("Collaudo", "test home laid for $laid")
         val pageW = d.widthPixels; val wide = d.widthPixels > d.heightPixels
         strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(Kit.GROUND) }
         hung.chunked(2).forEach { two ->
