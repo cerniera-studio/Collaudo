@@ -4,9 +4,23 @@
 # it a clean one; after them every family widget whose app is installed (widgets/*.apk). In each of the four shapes
 # the faults must all be found, the clean widget left alone, every page turned to and every widget read. Then the
 # phone's real launcher is walked, with no family widget on it: it must say so, not pass it for clean.
-# Results in cornice.txt. Run while the service is still bound.
+# Results in cornice.txt. It has an emulator of its own, booted at a phone's size: Android caps a
+# widget's pictures by the screen it booted with, and on the others' small one real widgets were refused.
 source tools/emu.sh
 : > cornice.txt
+adb install -r Collaudo.apk
+for a in widgets/*.apk; do [ -s "$a" ] && adb install -r "$a"; done
+adb shell appwidget grantbind --package $PKG --user 0
+adb logcat -c
+adb shell settings put system accelerometer_rotation 0
+for k in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $k 0; done
+shape 823x1920 320 0
+adb shell settings put secure enabled_accessibility_services $PKG/$PKG.Probe
+adb shell settings put secure accessibility_enabled 1
+# The test widget is switched on by the app itself; Android tells launchers of it some seconds later
+adb shell am start -W -n $PKG/.MainActivity --ez fixture-widget true
+for try in $(seq 1 20); do adb shell dumpsys accessibility | grep -q "$PKG/.Probe\|$PKG/$PKG.Probe" && break; sleep 1; done
+sleep 25
 say() { echo "$1" | tee -a cornice.txt; }
 took() { # SHAPE
   for i in $(seq 1 300); do
@@ -84,4 +98,7 @@ import sys, json
 r = json.load(sys.stdin); s = r['shots'][0]
 ok = r['package'] == 'home-screens' and not s['hung'] and 'No Cerniera widgets' in s.get('note', '')
 print(('::notice::' if ok else '::error::') + 'The real launcher, with none of the widgets on it: ' + repr(s.get('note')))" | tee -a cornice.txt
-turn 0
+adb logcat -d > cornice-log.txt
+if crashed; then say "::error::Collaudo crashed"; fi
+if grep -q "::error::" cornice.txt; then exit 1; fi
+exit 0

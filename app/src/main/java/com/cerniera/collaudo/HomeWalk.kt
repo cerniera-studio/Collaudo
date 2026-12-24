@@ -34,6 +34,8 @@ internal class HomeWalk(private val p: Probe, private val w: Probe.Walk, private
     private companion object {
         /** At rest this long before it is read: a stack's card or a page caught mid-turn is no widget. */
         const val REST_MS = 700L
+        /** A widget with nothing in it yet may only be waiting for its app to draw it: blank after this long, it is blank. */
+        const val BLANK_MS = 6000L
         /** With nothing new for this long, the next page is turned to. */
         const val TURN_AFTER_MS = 1600L
         const val MAX_TURNS = 30
@@ -114,13 +116,13 @@ internal class HomeWalk(private val p: Probe, private val w: Probe.Walk, private
         seen.forEach { v -> val was = restedAt[v.key]; rest[v.key] = if (was != null && was.first == v.box) was else v.box to now }
         restedAt = rest
         val fresh = seen.filter { it.key !in read }
-        val ready = fresh.filter { now - rest.getValue(it.key).second >= REST_MS }
+        val ready = fresh.filter { now - rest.getValue(it.key).second >= if (it.tag == null && it.pkg in speakers) BLANK_MS else REST_MS }
         val left = expected.filter { "$it" !in read }
         // Told that's all, with something on the page that never comes to rest: no waiting for it
         if (enough && ready.isEmpty() && read.isNotEmpty()) return keep()
         if (ready.isNotEmpty()) {
             // One picture for the page: wait for the rest of it to settle too
-            if (ready.size < fresh.size && now - newAt < Probe.MOVING_MS) return
+            if (ready.size < fresh.size && now - newAt < BLANK_MS + REST_MS) return
             p.pill?.home("Hold still: reading ${ready.size} widget${if (ready.size == 1) "" else "s"}", w.shots.size, missing.size)
             return capture(s, ready.map { it.key }.toSet())
         }

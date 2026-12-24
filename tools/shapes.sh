@@ -60,14 +60,8 @@ shape 823x1920 320 0
 open --es open latest
 before=$(said)
 set -- $(middle first-finding)
-x=$1; y=$2
-# Held again if the question didn't rise: on a slow emulator a hold can be lost while the walk is still being drawn
-for try in 1 2 3; do
-  echo "Hold $try at $x,$y; in front: $(adb shell dumpsys window | grep -m1 mCurrentFocus | tr -d '\r')" | tee -a shapes.txt
-  adb shell input swipe "$x" "$y" "$x" "$y" 1400; sleep 4
-  set -- $(middle judge); [ -n "$1" ] && break
-done
-shot set-aside
+adb shell input swipe "$1" "$2" "$1" "$2" 1100; sleep 3; shot set-aside
+set -- $(middle judge)
 [ -n "$1" ] && adb shell input tap "$1" "$2"; sleep 3; shot set-aside-done
 python3 - "$before" "$(said)" <<'PY' | tee -a shapes.txt
 import sys, json
