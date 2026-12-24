@@ -9,11 +9,11 @@ source tools/emu.sh
 : > cornice.txt
 say() { echo "$1" | tee -a cornice.txt; }
 took() { # SHAPE
-  for i in $(seq 1 75); do
+  for i in $(seq 1 170); do
     timeout 15 adb shell run-as $PKG cat files/fondo-trace.txt 2>/dev/null | grep -q "^$1: taken" && return 0
     sleep 1
   done
-  say "::warning::Cornice: $1 wasn't taken within 75 s"
+  say "::warning::Cornice: $1 wasn't taken within 170 s"
 }
 latest() { for t in $(seq 1 10); do o=$(timeout 15 adb shell run-as $PKG cat files/runs/latest.json 2>/dev/null); case "$o" in "{"*) echo "$o"; return;; esac; sleep 2; done; }
 

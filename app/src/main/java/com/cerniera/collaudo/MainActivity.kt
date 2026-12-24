@@ -171,8 +171,13 @@ class MainActivity : Activity() {
         i.getLongExtra(OPEN_RUN, -1L).takeIf { it > 0 }?.let { chosen = it; fresh(); opened = true }
         if (!debug) return
         i.getStringExtra("open")?.let { if (it == "latest") { chosen = Runs.all(this).firstOrNull()?.id; opened = chosen != null } }
+        // Cornice's test widget, switched on by the app itself (the shell may not), well before it is wanted
+        if (i.getBooleanExtra("fixture-widget", false)) packageManager.setComponentEnabledSetting(android.content.ComponentName(this, FixtureWidget::class.java),
+            android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED, android.content.pm.PackageManager.DONT_KILL_APP)
         i.getStringExtra("walk")?.let { what ->
             val p = Probe.live ?: return@let
+            // The real launcher after the test page: the page's widgets are let go first
+            if (what == Hang.PKG) FixtureHome.forget(this)
             if (what == "fixture") {
                 p.begin(packageName, asBuild = i.getIntExtra("as-build", 0).takeIf { it > 0 }?.toLong())
                 startActivity(Intent(this, Fixture::class.java).putExtra("edition", i.getIntExtra("edition", 1)))

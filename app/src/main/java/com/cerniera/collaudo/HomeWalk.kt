@@ -116,6 +116,7 @@ internal class HomeWalk(private val p: Probe, private val w: Probe.Walk, private
             return keep()
         }
         if (!spent && now - newAt > TURN_AFTER_MS) {
+            p.trace(s, "home: this page holds ${seen.joinToString(", ") { "${it.key} at ${it.box}" }.ifEmpty { "nothing" }}; read ${read.keys}")
             if (turn()) { newAt = now; p.touched(); return }
             spent = true
         }
@@ -283,7 +284,7 @@ internal class HomeWalk(private val p: Probe, private val w: Probe.Walk, private
             return null
         }
         val root = p.rootInActiveWindow ?: return false
-        val view = pager(root, 0) ?: return false.also { p.trace(shape!!, "home: the launcher offers no page to turn") }
+        val view = pager(root, 0) ?: return false.also { p.trace(shape!!, "home: ${root.packageName} offers no page to turn") }
         val forth = AccessibilityNodeInfo.ACTION_SCROLL_FORWARD; val back = AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
         if (onward && runCatching { view.performAction(forth) }.getOrDefault(false)) return true.also { p.trace(shape!!, "home: turned on a page") }
         onward = false

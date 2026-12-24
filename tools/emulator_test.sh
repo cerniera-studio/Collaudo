@@ -8,10 +8,8 @@ source tools/emu.sh
 : > walk.txt
 
 adb install -r Collaudo.apk
-# Cornice: the family's own widgets, and Collaudo's test widget and leave to host them (before the service is on:
-# switching a component on restarts the app)
+# Cornice: the family's own widgets, and leave for Collaudo's test page to host them
 for a in widgets/*.apk; do [ -s "$a" ] && adb install -r "$a"; done
-adb shell pm enable com.cerniera.collaudo/.FixtureWidget
 adb shell appwidget grantbind --package com.cerniera.collaudo --user 0
 adb logcat -c
 adb shell settings put system accelerometer_rotation 0
@@ -23,7 +21,7 @@ adb shell settings put global animator_duration_scale 0
 shape 823x1920 320 0
 adb shell settings put secure enabled_accessibility_services $PKG/$PKG.Probe
 adb shell settings put secure accessibility_enabled 1
-adb shell am start -W -n $PKG/.MainActivity
+adb shell am start -W -n $PKG/.MainActivity --ez fixture-widget true
 for try in $(seq 1 20); do
   adb shell dumpsys accessibility | grep -q "$PKG/.Probe\|$PKG/$PKG.Probe" && break; sleep 1
 done

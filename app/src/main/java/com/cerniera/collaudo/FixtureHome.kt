@@ -39,7 +39,7 @@ class FixtureHome : Activity() {
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
         Kit.follow(this)
-        host = AppWidgetHost(this, 7171)
+        host = AppWidgetHost(this, HOST)
         // Left from an earlier page: a launcher that forgot them would leave them placed for ever
         host.appWidgetIds.forEach { host.deleteAppWidgetId(it) }
         val m = AppWidgetManager.getInstance(this)
@@ -52,6 +52,11 @@ class FixtureHome : Activity() {
         // The second of Collaudo's own is the clean one
         hung.filter { it.second.provider.packageName == packageName }.getOrNull(1)?.let { FixtureWidget.clean(this, it.first) }
         lay()
+    }
+
+    companion object {
+        private const val HOST = 7171
+        fun forget(c: Context) { runCatching { AppWidgetHost(c, HOST).deleteHost() } }
     }
 
     override fun onStart() { super.onStart(); host.startListening() }
