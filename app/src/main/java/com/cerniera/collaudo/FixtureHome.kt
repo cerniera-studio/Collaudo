@@ -23,6 +23,7 @@ import com.cerniera.kit.FamilyRules
 import com.cerniera.kit.Family
 import com.cerniera.kit.Grammar
 import com.cerniera.kit.Kit
+import com.cerniera.kit.WidgetBudget
 import com.cerniera.kit.px
 
 /**
@@ -98,7 +99,11 @@ class FixtureWidget : AppWidgetProvider() {
         fun draw(c: Context, id: Int) {
             val m = AppWidgetManager.getInstance(c)
             val clean = prefs(c).getInt("clean", -1) == id
-            val d = c.resources.displayMetrics.density
+            // Within Android's cap on a widget's pictures, as the family's are: a refusal is drawn again smaller
+            WidgetBudget.send(c, m, id) { views(c, m, id, clean, c.resources.displayMetrics.density * Math.sqrt(WidgetBudget.scale(c).toDouble()).toFloat()) }
+        }
+
+        private fun views(c: Context, m: AppWidgetManager, id: Int, clean: Boolean, d: Float): RemoteViews {
             val views = LinkedHashMap<SizeF, RemoteViews>()
             for (s in Family.sizes(m, id)) {
                 val b = Bitmap.createBitmap((s.width * d).toInt(), (s.height * d).toInt(), Bitmap.Config.ARGB_8888)
@@ -112,7 +117,7 @@ class FixtureWidget : AppWidgetProvider() {
                     // Off the right edge
                     cv.drawText("Running on", s.width - 40f, 100f, p)
                     // Broken inside a word, and ending early on a whole one
-                    cv.drawText(Grammar.fit("Meeting with Samantha", p, 104f), 16f, 130f, p)
+                    cv.drawText(Grammar.fit("Unquestionably", p, 70f), 16f, 130f, p)
                     cv.drawText(Grammar.wrap("Dinner at the harbour with everyone", p, 150f, 1).first(), 16f, 160f, p)
                 }
                 val rv = RemoteViews(c.packageName, R.layout.fixture_widget)
@@ -120,7 +125,7 @@ class FixtureWidget : AppWidgetProvider() {
                 Cornice.hang(c, rv, id, s, "Test widget", Cornice.part("face", b, d, CorniceRules.Fit.CENTER))
                 views[s] = rv
             }
-            m.updateAppWidget(id, if (views.size == 1) views.values.first() else RemoteViews(views))
+            return if (views.size == 1) views.values.first() else RemoteViews(views)
         }
     }
 }
