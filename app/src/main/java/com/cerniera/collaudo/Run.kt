@@ -47,6 +47,8 @@ data class Shot(
     val pages: List<Page> = emptyList(),
     /** How far down the lists were read in this shape, or null when they weren't (an older walk, or switched off). */
     val lower: Lower? = null,
+    /** Cornice: the widgets met in this shape, on the page of each picture; null in a walk of an app. */
+    val hung: List<Hung>? = null,
 ) {
     fun picture(page: Int) = if (page == 0) picture else pages.firstOrNull { it.n == page }?.picture
     fun places(page: Int) = if (page == 0) places else pages.firstOrNull { it.n == page }?.places.orEmpty()
@@ -75,11 +77,23 @@ data class Run(
     val missed: Map<Shape, String>,
     /** Collaudo's own build, 0 in walks from before it was kept: a check that changed can make or clear findings itself. */
     val by: Long = 0L,
+    /** Cornice: the widget apps on the phone and their builds. [version] is then their sum, which only grows. */
+    val builds: Map<String, Long> = emptyMap(),
 ) {
+    val home get() = pkg == Hang.PKG
+    /** The shapes this walk was after: half-folded, the home screens are the main screen's again. */
+    val shapes get() = shapesOf(pkg)
+    /** Some of the widgets weren't read, so finding nothing isn't the same as clean. */
+    val gaps get() = home && shots.any { s -> s.note != null || s.hung?.any { it.spoke } != true }
+
     val faults get() = shots.sumOf { it.findings.size }
     fun shot(s: Shape) = shots.firstOrNull { it.shape == s }
     /** Shapes walked with nothing found, read to the end of every list where that was asked. */
-    val clean get() = shots.filter { it.findings.isEmpty() && it.picture != null && it.lower?.interrupted != true }.map { it.shape }
+    val clean get() = shots.filter { it.findings.isEmpty() && it.picture != null && it.lower?.interrupted != true && it.hung?.all { h -> h.spoke } != false }.map { it.shape }
+
+    companion object {
+        fun shapesOf(pkg: String) = if (pkg == Hang.PKG) Shape.entries.filter { it != Shape.HALF } else Shape.entries.toList()
+    }
 }
 
 /**
@@ -118,6 +132,7 @@ object Runs {
 
     fun write(r: Run): JSONObject = JSONObject()
         .put("id", r.id).put("package", r.pkg).put("title", r.title).put("version", r.version).put("versionName", r.versionName ?: "").put("by", r.by)
+        .put("builds", JSONObject().apply { r.builds.forEach { (k, v) -> put(k, v) } })
         .put("missed", JSONObject().apply { r.missed.forEach { (s, why) -> put(s.key, why) } })
         .put("shots", JSONArray().apply {
             r.shots.forEach { s ->
@@ -131,7 +146,8 @@ object Runs {
                     .put("pages", JSONArray().apply {
                         s.pages.forEach { p -> put(JSONObject().put("n", p.n).put("picture", p.picture ?: "").put("list", p.list).put("places", places(p.places))) }
                     })
-                    .apply { s.lower?.let { l -> put("lower", JSONObject().put("screens", l.screens).put("lists", l.lists).put("stopped", l.stopped ?: "").put("interrupted", l.interrupted)) } })
+                    .apply { s.lower?.let { l -> put("lower", JSONObject().put("screens", l.screens).put("lists", l.lists).put("stopped", l.stopped ?: "").put("interrupted", l.interrupted)) } }
+                    .apply { s.hung?.let { l -> put("hung", JSONArray().apply { l.forEach { h -> put(JSONObject().put("key", h.key).put("title", h.title).put("box", box(h.box)).put("page", h.page).put("why", h.why ?: "")) } }) } })
             }
         })
 
@@ -152,11 +168,13 @@ object Runs {
                 }.orEmpty()
                 val lower = s.optJSONObject("lower")?.let { l -> Lower(l.getInt("screens"), l.getInt("lists"), l.optString("stopped").ifBlank { null }, l.optBoolean("interrupted")) }
                 Shot(shape, s.optString("picture").ifBlank { null }, s.getInt("w"), s.getInt("h"), s.getDouble("density").toFloat(), fs,
-                    places(s.optJSONObject("places")), s.optString("note").ifBlank { null }, pages, lower)
+                    places(s.optJSONObject("places")), s.optString("note").ifBlank { null }, pages, lower,
+                    s.optJSONArray("hung")?.let { h -> (0 until h.length()).map { j -> h.getJSONObject(j).let { Hung(it.getString("key"), it.getString("title"), box(it.getJSONArray("box")), it.optInt("page"), it.optString("why").ifBlank { null }) } } })
             }
         }
         val missed = o.optJSONObject("missed")?.let { m -> m.keys().asSequence().mapNotNull { k -> Shape.byKey(k)?.let { it to m.getString(k) } }.toMap() }.orEmpty()
-        return Run(o.getLong("id"), o.getString("package"), o.getString("title"), o.getLong("version"), o.optString("versionName").ifBlank { null }, shots, missed, o.optLong("by", 0L))
+        return Run(o.getLong("id"), o.getString("package"), o.getString("title"), o.getLong("version"), o.optString("versionName").ifBlank { null }, shots, missed, o.optLong("by", 0L),
+            o.optJSONObject("builds")?.let { b -> b.keys().asSequence().associateWith { b.getLong(it) } }.orEmpty())
     }
 }
 

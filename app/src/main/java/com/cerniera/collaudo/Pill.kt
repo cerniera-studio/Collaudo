@@ -20,10 +20,12 @@ import com.cerniera.kit.withAlpha
  * five steps, low on the glass, below the crease when the phone is half-folded on its side. It steps
  * out of every picture. Tap: take this shape again. Hold: finish the walk.
  */
-class Pill(private val s: AccessibilityService, private val app: String, private val onTap: () -> Unit, private val onHold: () -> Unit) {
+class Pill(private val s: AccessibilityService, private val app: String, private val onTap: () -> Unit, private val onHold: () -> Unit,
+           private val says: String = "Collaudo. Tap to take this shape again, hold to finish") {
     private val wm = s.getSystemService(WindowManager::class.java)
     private val name = s.text(app.uppercase(), 11f, Kit.CHAMPAGNE, 500).apply { letterSpacing = 0.2f }
-    private val ask = s.text("Bring $app to the front", 15f, Kit.INK, 400)
+    // Two lines at most, short of the edges on the upright cover
+    private val ask = s.text("Bring $app to the front", 15f, Kit.INK, 400).apply { maxWidth = s.px(300) }
     private val steps = Steps(s)
     private val root = LinearLayout(s).apply {
         orientation = LinearLayout.VERTICAL
@@ -33,7 +35,7 @@ class Pill(private val s: AccessibilityService, private val app: String, private
         addView(steps, LinearLayout.LayoutParams(s.px(200), s.px(3)).apply { topMargin = s.px(10) })
         setOnClickListener { onTap() }
         setOnLongClickListener { onHold(); true }
-        contentDescription = "Collaudo. Tap to take this shape again, hold to finish"
+        contentDescription = says
     }
     private var added = false
 
@@ -73,6 +75,9 @@ class Pill(private val s: AccessibilityService, private val app: String, private
         }
         steps.set(done.size, done.size + missing.size)
     }
+
+    /** Cornice: a walk of the home screens says for itself what it is doing. */
+    fun home(line: String, done: Int, left: Int) { if (ask.text.toString() != line) ask.text = line; steps.set(done, done + left) }
 
     /** The line of steps: walked shapes champagne, the rest a hairline. */
     private class Steps(c: Context) : View(c) {

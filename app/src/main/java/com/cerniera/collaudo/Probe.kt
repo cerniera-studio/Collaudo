@@ -70,7 +70,7 @@ class Probe : AccessibilityService(), Hinge.Listener {
     }
 
     /** One walk in progress. */
-    private class Walk(val pkg: String, val title: String, val version: Long, val versionName: String?) {
+    internal class Walk(val pkg: String, val title: String, val version: Long, val versionName: String?) {
         val id = System.currentTimeMillis()
         val shots = LinkedHashMap<Shape, Shot>()
         /** Fino in fondo: shapes taken again because the app relaunched while its lists were read. */
@@ -78,13 +78,15 @@ class Probe : AccessibilityService(), Hinge.Listener {
         var lastNew = SystemClock.uptimeMillis()
         /** This phone does keep a taskbar on its small screen: waited for once, then read as any other bar. */
         var barStays = false
+        /** Cornice: a walk of the home screens, not of an app. */
+        var home: HomeWalk? = null
     }
 
-    private val main = Handler(Looper.getMainLooper())
-    private val io = Executors.newSingleThreadExecutor()
+    internal val main = Handler(Looper.getMainLooper())
+    internal val io = Executors.newSingleThreadExecutor()
     private var walk: Walk? = null
     private var hinge: Hinge? = null
-    private var pill: Pill? = null
+    internal var pill: Pill? = null
     private var shape: Shape? = null
     private var shapeAt = 0L
     private var quietSince = 0L
@@ -146,6 +148,31 @@ class Probe : AccessibilityService(), Hinge.Listener {
         main.post(ticker)
     }
 
+    /**
+     * Cornice: begins a walk of the home screens; the caller brings the home screen to the front. [stand]: the
+     * emulator's stand-in for a launcher, a page of Collaudo's own.
+     */
+    fun beginHome(stand: String? = null) {
+        end(save = true)
+        val homes = if (stand != null) setOf(stand) else runCatching {
+            packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), android.content.pm.PackageManager.MATCH_ALL).map { it.activityInfo.packageName }.toSet()
+        }.getOrDefault(emptySet())
+        val w = Walk(Hang.PKG, Hang.TITLE, 0L, null)
+        w.home = HomeWalk(this, w, homes, Runs.all(this).firstOrNull { it.home })
+        walk = w
+        listen(true)
+        hinge = Hinge(this, this).also { it.start() }
+        shape = null; quietSince = SystemClock.uptimeMillis(); capturing = false; reading = false; again = false
+        pill = Pill(this, Hang.TITLE, onTap = { w.home?.tapped() }, onHold = { end(save = true) }, says = "Collaudo. Tap when a screen’s widgets are all read, hold to finish").also { it.show() }
+        main.post(ticker)
+    }
+
+    /** Still the walk in progress. */
+    internal fun live(w: Walk) = walk === w
+    /** Something was done that will take a moment to settle. */
+    internal fun touched() { quietSince = SystemClock.uptimeMillis() }
+    internal fun settled(now: Long) = now - shapeAt > TURN_MS && (now - quietSince > QUIET_MS || now - shapeAt > MOVING_MS)
+
     private val ticker = object : Runnable {
         override fun run() {
             val w = walk ?: return
@@ -158,19 +185,19 @@ class Probe : AccessibilityService(), Hinge.Listener {
         val now = SystemClock.uptimeMillis()
         val s = currentShape()
         if (s != shape) { shape = s; shapeAt = now; quietSince = now; barSince = 0L }
+        w.home?.let { if (now - w.lastNew > IDLE_MS) end(save = true) else it.step(s, now); return }
         val front = inFront(w.pkg)
         pill?.update(w.shots.keys, s, front, missing(w), reading)
         if (capturing) return
         if (now - w.lastNew > IDLE_MS) { end(save = true); return }
-        val settled = now - shapeAt > TURN_MS && (now - quietSince > QUIET_MS || now - shapeAt > MOVING_MS)
-        if (front && settled && (s !in w.shots || again) && !barInTheWay(w, s, now)) { again = false; capture(w, s) }
+        if (front && settled(now) && (s !in w.shots || again) && !barInTheWay(w, s, now)) { again = false; capture(w, s) }
     }
 
     /**
      * True while the main screen's taskbar still lies on the cover after a fold ([Rules.leftBehind]): the
      * launcher takes it away in its own time. Once it has gone the app settles afresh, as its room has changed.
      */
-    private fun barInTheWay(w: Walk, s: Shape, now: Long): Boolean {
+    internal fun barInTheWay(w: Walk, s: Shape, now: Long): Boolean {
         if (w.barStays) return false
         val (screen, density) = screen()
         if (!Rules.leftBehind(bars(runCatching { windows }.getOrDefault(emptyList()), screen, density), screen, density)) {
@@ -187,7 +214,7 @@ class Probe : AccessibilityService(), Hinge.Listener {
     }
 
     /** What still needs walking, in the order asked. Half-folded can't be reached without a hinge. */
-    private fun missing(w: Walk) = Shape.entries.filter { it !in w.shots && !(it == Shape.HALF && hinge?.present != true) }
+    internal fun missing(w: Walk) = Run.shapesOf(w.pkg).filter { it !in w.shots && !(it == Shape.HALF && hinge?.present != true) }
 
     private fun display(): Display? = getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
 
@@ -256,14 +283,14 @@ class Probe : AccessibilityService(), Hinge.Listener {
     }
 
     /** The shape is done: its frame joins the walk. */
-    private fun taken(w: Walk, s: Shape, shot: Shot) {
+    internal fun taken(w: Walk, s: Shape, shot: Shot) {
         if (walk !== w) return
         w.shots[s] = shot; w.lastNew = SystemClock.uptimeMillis()
         trace(s, "taken, ${shot.findings.size} to look at")
         capturing = false; reading = false
         pill?.show()
         buzz(VibrationEffect.EFFECT_TICK)
-        if (missing(w).isEmpty()) end(save = true)
+        if (missing(w).isEmpty() && !ending) end(save = true)
     }
 
     // ---- Fino in fondo: every list to the end ------------------------------------------------
@@ -284,7 +311,7 @@ class Probe : AccessibilityService(), Hinge.Listener {
     /** Debug builds: what reading lower down did, step by step, in files/fondo-trace.txt for the emulator test. */
     private fun trace(d: Reading, line: String) = trace(d.s, line)
 
-    private fun trace(s: Shape, line: String) {
+    internal fun trace(s: Shape, line: String) {
         if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) return
         runCatching {
             val f = File(filesDir, "fondo-trace.txt")
@@ -446,7 +473,7 @@ class Probe : AccessibilityService(), Hinge.Listener {
         main.postDelayed(tick, READ_QUIET_MS)
     }
 
-    private fun picture(displayId: Int, attempt: Int, done: (Bitmap?, String?) -> Unit) {
+    internal fun picture(displayId: Int, attempt: Int, done: (Bitmap?, String?) -> Unit) {
         takeScreenshot(displayId, mainExecutor, object : AccessibilityService.TakeScreenshotCallback {
             override fun onSuccess(r: AccessibilityService.ScreenshotResult) {
                 val hw = r.hardwareBuffer
@@ -463,7 +490,7 @@ class Probe : AccessibilityService(), Hinge.Listener {
         })
     }
 
-    private fun save(b: Bitmap, f: File) {
+    internal fun save(b: Bitmap, f: File) {
         val k = PICTURE_PX.toFloat() / maxOf(b.width, b.height)
         val out = if (k < 1f) Bitmap.createScaledBitmap(b, (b.width * k).toInt(), (b.height * k).toInt(), true) else b
         f.outputStream().use { out.compress(Bitmap.CompressFormat.JPEG, 86, it) }
@@ -488,7 +515,7 @@ class Probe : AccessibilityService(), Hinge.Listener {
 
     /** The screen in this shape, in px, and its density. */
     @Suppress("DEPRECATION")
-    private fun screen(): Pair<Box, Float> {
+    internal fun screen(): Pair<Box, Float> {
         val d = display()
         val p = Point().also { d?.getRealSize(it) }
         val m = DisplayMetrics().also { d?.getRealMetrics(it) }
@@ -599,20 +626,25 @@ class Probe : AccessibilityService(), Hinge.Listener {
 
     // ---- Ending --------------------------------------------------------------------------------
 
+    private var ending = false
+
     /** Ends the walk. With [save] and at least one frame, the walk is kept, handed to Officina and shown. */
     fun end(save: Boolean) {
         val w = walk ?: return
+        // What was read of the home screen in this shape is kept, though more of it was still to come
+        w.home?.let { if (!ending) { ending = true; try { it.keep() } finally { ending = false }; if (walk == null) return } }
         walk = null
         main.removeCallbacks(ticker)
         hinge?.stop(); val hadHinge = hinge?.present == true; hinge = null
         pill?.remove(); pill = null
         listen(false)
         if (!save || w.shots.isEmpty()) return
-        val missed = Shape.entries.filter { it !in w.shots }.associateWith { s ->
+        val missed = Run.shapesOf(w.pkg).filter { it !in w.shots }.associateWith { s ->
             if (s == Shape.HALF && !hadHinge) "This phone reports no hinge" else "Not reached before the walk ended"
         }
-        val run = Run(w.id, w.pkg, w.title, w.version, w.versionName, Shape.entries.mapNotNull { w.shots[it] }, missed,
-            by = runCatching { packageManager.getPackageInfo(packageName, 0).longVersionCode }.getOrDefault(0L))
+        val builds = w.home?.builds.orEmpty()
+        val run = Run(w.id, w.pkg, w.title, if (w.home != null) builds.values.sum() else w.version, w.versionName, Shape.entries.mapNotNull { w.shots[it] }, missed,
+            by = runCatching { packageManager.getPackageInfo(packageName, 0).longVersionCode }.getOrDefault(0L), builds = builds)
         buzz(VibrationEffect.EFFECT_HEAVY_CLICK)
         io.execute {
             runCatching { Runs.save(this, run) }.onFailure { Log.w("Collaudo", "Saving a walk", it) }

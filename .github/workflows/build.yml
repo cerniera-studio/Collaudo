@@ -175,3 +175,58 @@ jobs:
           path: |
             a16-*.png
             android16*.txt
+
+  # Cornice (24 Dec 2026): the home screens walked, with the family's own widgets hosted for real (tools/cornice.sh)
+  cornice:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: Collaudo
+
+      # A build from a branch called cornice is taken while it is newer than main's, so the apps' half can be
+      # tried before it is merged
+      - name: Fetch the family's widgets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p widgets
+          for r in fold-widgets nodo Dorso Riserva; do
+            line=$(gh api "repos/cerniera-studio/$r/releases?per_page=30" --jq '[.[] | select((.prerelease | not) or (.name | endswith("(cornice)")))] | sort_by(.tag_name | ltrimstr("build-") | tonumber) | last | "\(.tag_name) \([.assets[] | select(.name | endswith(".apk"))][0].id)"')
+            echo "$r: $line"
+            gh api -H "Accept: application/octet-stream" "repos/cerniera-studio/$r/releases/assets/${line##* }" > "widgets/$r.apk" || rm -f "widgets/$r.apk"
+          done
+          ls -l widgets
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Walk the home screens
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          target: google_apis
+          profile: pixel
+          emulator-options: -no-window -gpu swangle_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash tools/cornice.sh
+
+      - name: Attach the walk to the release
+        if: always()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          files: |
+            shot-cornice*.png
+            cornice.txt
+            cornice-pages/*.jpg
+            cornice-log.txt
