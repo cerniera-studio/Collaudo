@@ -242,6 +242,8 @@ internal class HomeWalk(private val p: Probe, private val w: Probe.Walk, private
                         if (shape == s) {
                             if (n == 0) first = name to places else pages += Page(n, name, places, "home")
                             why?.let { notes += it }
+                            // Blank when first come upon, and drawn since. One that stays blank is still named: its number is never met
+                            still.filter { it.tag != null }.forEach { read.remove("${it.pkg}@${it.box}") }
                             read.putAll(hung); findings += found
                         }
                         busy = false; newAt = SystemClock.uptimeMillis(); w.lastNew = newAt
