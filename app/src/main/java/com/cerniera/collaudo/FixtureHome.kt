@@ -66,6 +66,7 @@ class FixtureHome : Activity() {
 
     /** The room the pages were last laid for: a change that leaves it alone (the emulator sends many) leaves them where they are. */
     private var laid = 0 to 0
+    private var page = 0
 
     /** Two widgets a page, one above the other, or side by side where the page is wide. */
     private fun lay() {
@@ -74,26 +75,27 @@ class FixtureHome : Activity() {
         laid = d.widthPixels to d.heightPixels
         Log.i("Collaudo", "test home laid for $laid")
         val pageW = d.widthPixels; val wide = d.widthPixels > d.heightPixels
-        val pages = Pages(this).apply { setBackgroundColor(Kit.GROUND) }
+        // Laid again (the main screen's taskbar comes and goes), it stays on the page it was on
+        val pages = Pages(this) { page = it }.apply { setBackgroundColor(Kit.GROUND) }
         hung.chunked(2).forEach { two ->
-            val page = LinearLayout(this).apply { orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL; setPadding(px(20), px(40), px(20), px(24)) }
+            val sheet = LinearLayout(this).apply { orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL; setPadding(px(20), px(40), px(20), px(24)) }
             val w = if (wide) (pageW - px(56)) / 2 else pageW - px(40)
             val h = if (wide) minOf(px(220), d.heightPixels - px(110)) else px(200)
             two.forEach { (id, info) ->
                 val v = host.createView(applicationContext, id, info).apply { setPadding(0, 0, 0, 0) }
                 v.updateAppWidgetSize(Bundle(), listOf(SizeF(w / d.density, h / d.density)))
-                page.addView(v, LinearLayout.LayoutParams(w, h).apply { if (wide) marginEnd = px(16) else bottomMargin = px(16) })
+                sheet.addView(v, LinearLayout.LayoutParams(w, h).apply { if (wide) marginEnd = px(16) else bottomMargin = px(16) })
             }
-            pages.addView(page, FrameLayout.LayoutParams(-1, -1))
+            pages.addView(sheet, FrameLayout.LayoutParams(-1, -1))
         }
-        pages.show(0)
+        pages.show(page.coerceIn(0, (pages.childCount - 1).coerceAtLeast(0)))
         setContentView(pages)
     }
 
     /** The home pages, one in view at a time, turned through accessibility as a launcher's are. */
-    private class Pages(c: Context) : FrameLayout(c) {
+    private class Pages(c: Context, private val turned: (Int) -> Unit) : FrameLayout(c) {
         private var at = 0
-        fun show(n: Int) { at = n; for (i in 0 until childCount) getChildAt(i).visibility = if (i == n) View.VISIBLE else View.INVISIBLE }
+        fun show(n: Int) { at = n; turned(n); for (i in 0 until childCount) getChildAt(i).visibility = if (i == n) View.VISIBLE else View.INVISIBLE }
         override fun getAccessibilityClassName(): CharSequence = "com.cerniera.collaudo.ViewPager"
         override fun onInitializeAccessibilityNodeInfo(i: AccessibilityNodeInfo) {
             super.onInitializeAccessibilityNodeInfo(i)
