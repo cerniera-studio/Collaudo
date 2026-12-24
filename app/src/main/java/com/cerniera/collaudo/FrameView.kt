@@ -50,12 +50,15 @@ class FrameView(c: Context, private val dir: File, val shot: Shot?, private val 
     private val bmp: Bitmap? = shot?.picture(page)?.let { load(File(dir, it), maxH) }
     private val findings: List<Finding> = shot?.findings(page).orEmpty()
     private val places: Map<String, Box> = shot?.places(page).orEmpty()
+    /** Cornice: the widgets read in this picture, each hung in its moulding; the rest of the home screen stands back. */
+    private val hung: List<Hung> = shot?.hung.orEmpty().filter { it.page == page }
+    private val home = shot?.hung != null
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val clip = Path()
     private val frame = RectF()
 
     init {
-        contentDescription = shot?.let { "${it.shape.title}${if (page > 0) ", screenful ${page + 1}" else ""}: " + if (it.findings.isEmpty()) "nothing found" else "${it.findings.size} found" } ?: "${shape?.title ?: "This shape"}: not walked"
+        contentDescription = shot?.let { "${it.shape.title}${if (page > 0) (if (it.hung != null) ", page ${page + 1}" else ", screenful ${page + 1}") else ""}: " + if (it.findings.isEmpty()) "nothing found" else "${it.findings.size} found" } ?: "${shape?.title ?: "This shape"}: not walked"
     }
 
     private fun ratio(): Float = (shot ?: like)?.let { it.screenH.toFloat() / it.screenW.coerceAtLeast(1) } ?: when (shape) {
@@ -90,6 +93,7 @@ class FrameView(c: Context, private val dir: File, val shot: Shot?, private val 
         val s = shot
         if (s != null && outlines) {
             val k = frame.width() / s.screenW.coerceAtLeast(1)
+            if (home) hang(c, k)
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = context.px(if (frame.width() > context.px(200)) 2 else 1).toFloat().coerceAtLeast(1f)
             for (f in findings) {
@@ -118,6 +122,53 @@ class FrameView(c: Context, private val dir: File, val shot: Shot?, private val 
         paint.style = Paint.Style.STROKE; paint.strokeWidth = context.px(1).toFloat()
         paint.color = if (chosen) Kit.CHAMPAGNE else Kit.HAIRLINE
         c.drawRoundRect(frame, radius, radius, paint)
+    }
+
+    /**
+     * The home screen dimmed but for the widgets that were read, each in a gilt moulding: a band with mitred corners,
+     * lit from the upper left as a real frame on a wall is, a dark rebate where it meets the picture. One whose words
+     * couldn't be read stays in the shade with a plain line round it.
+     */
+    private fun hang(c: Canvas, k: Float) {
+        fun at(b: Box) = RectF(frame.left + b.l * k, frame.top + b.t * k, frame.left + b.r * k, frame.top + b.b * k)
+        val lit = hung.filter { it.spoke }
+        val shade = Path().apply { fillType = Path.FillType.EVEN_ODD; addRect(frame, Path.Direction.CW); lit.forEach { addRect(at(it.box), Path.Direction.CW) } }
+        paint.style = Paint.Style.FILL; paint.color = withAlpha(0x140F0B, 0.56f); c.drawPath(shade, paint)
+        val large = frame.width() > context.px(200)
+        val band = context.px(if (large) 5 else 2).toFloat()
+        for (h in hung) {
+            val i = at(h.box)
+            if (!h.spoke) {
+                paint.style = Paint.Style.STROKE; paint.strokeWidth = context.px(1).toFloat(); paint.color = withAlpha(Kit.Fixed.IVORY, 0.55f)
+                c.drawRect(i, paint); continue
+            }
+            val o = RectF(i.left - band, i.top - band, i.right + band, i.bottom + band)
+            val m = RectF(i.left - band * 0.42f, i.top - band * 0.42f, i.right + band * 0.42f, i.bottom + band * 0.42f)
+            paint.style = Paint.Style.FILL
+            // Each side a face of its own, met on the mitre: the outer slope, then the inner, which catches the light the other way
+            fun side(a: RectF, b: RectF, n: Int, tone: Float) {
+                val p = Path()
+                when (n) {
+                    0 -> { p.moveTo(a.left, a.top); p.lineTo(a.right, a.top); p.lineTo(b.right, b.top); p.lineTo(b.left, b.top) }
+                    1 -> { p.moveTo(a.right, a.top); p.lineTo(a.right, a.bottom); p.lineTo(b.right, b.bottom); p.lineTo(b.right, b.top) }
+                    2 -> { p.moveTo(a.right, a.bottom); p.lineTo(a.left, a.bottom); p.lineTo(b.left, b.bottom); p.lineTo(b.right, b.bottom) }
+                    else -> { p.moveTo(a.left, a.bottom); p.lineTo(a.left, a.top); p.lineTo(b.left, b.top); p.lineTo(b.left, b.bottom) }
+                }
+                p.close(); paint.color = gilt(tone); c.drawPath(p, paint)
+            }
+            val outer = floatArrayOf(1.12f, 0.62f, 0.44f, 0.92f); val inner = floatArrayOf(0.5f, 0.86f, 1.04f, 0.58f)
+            for (n in 0..3) { side(o, m, n, outer[n]); side(m, i, n, inner[n]) }
+            if (large) {
+                paint.style = Paint.Style.STROKE; paint.strokeWidth = context.px(1) * 0.75f; paint.color = withAlpha(0x140F0B, 0.7f)
+                c.drawRect(i, paint)
+            }
+        }
+    }
+
+    /** The champagne in more or less light. */
+    private fun gilt(tone: Float): Int {
+        fun ch(shift: Int) = (((Kit.Fixed.CHAMPAGNE shr shift) and 255) * tone).toInt().coerceIn(0, 255) shl shift
+        return (255 shl 24) or ch(16) or ch(8) or ch(0)
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {

@@ -53,6 +53,27 @@
             android:exported="false"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode" />
 
+        <!-- Cornice's test home screen: a page that hosts widgets as a launcher does (debug extra only) -->
+        <activity
+            android:name=".FixtureHome"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode" />
+
+        <!-- Its test widget, one of each fault a widget's words can have. Off, so it is never in a phone's
+             picker: the emulator's test switches it on -->
+        <receiver
+            android:name=".FixtureWidget"
+            android:enabled="false"
+            android:exported="false"
+            android:label="Test widget">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/fixture_widget" />
+        </receiver>
+        <provider
+            android:name="com.cerniera.kit.CorniceProvider"
+            android:authorities="com.cerniera.collaudo.cornice"
+            android:exported="false" />
+
         <service
             android:name=".Probe"
             android:label="@string/service_label"

@@ -45,7 +45,12 @@ enum class Kind(val word: String, val serious: Boolean) {
     CUT("Cut off", true),
     BAR("Under a bar", true),
     SMALL("Too small to tap", false),
-    OVERLAP("Taps overlap", false);
+    OVERLAP("Taps overlap", false),
+    // Cornice: a widget's words, as they hang on the home screen
+    COLLIDE("Words collide", true),
+    PAST("Past the frame", true),
+    SHORT("Cut short", true),
+    EARLY("Ends early", false);
 
     companion object { fun of(name: String) = entries.firstOrNull { it.name == name } ?: CUT }
 }

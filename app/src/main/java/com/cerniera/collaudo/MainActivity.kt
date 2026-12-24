@@ -81,6 +81,7 @@ class MainActivity : Activity() {
             "While it walks" to "During a walk the screen holds only the app's name, one instruction and a line of five steps, low on the glass. It steps out of every picture. The findings wait until the walk ends.",
             "The numbers" to "Each frame shows only its outlines. Sizes, boxes and densities stay folded under The numbers until you open them.",
             "To the end" to "Once a shape is taken at rest, every list in it is scrolled to its end a screenful at a time, and each screenful is checked, so rows lower down are never missed. Hold still while the pill says so; the list goes back to the top before the next shape. A screenful with something new keeps its picture; choose its fault to see it. It can be switched off in the Workshop.",
+            "Your home screens" to "The first row walks the widgets themselves: every Cerniera widget where it hangs on your home screens, cover and main, upright and turned, with your own music, diary and weather in it. Collaudo turns the pages where the launcher lets it, and otherwise asks for a swipe; the cards of a stack are read as they come round. When a screen has no more to show, tap the pill. Each widget says where its own words landed, and tells Collaudo alone. Red: words that collide, run past the frame, or break off inside a word. Champagne: a long title that ends early on a whole word, as it is meant to.",
             "What it checks" to "Cut off: a view past its window or the screen, drawn smaller than it was laid out, or text whose end isn't on screen. Under a bar: words or a tap target more than a third under a system bar. Too small to tap: under 48 dp, unless a larger tap target around it catches the near miss. Taps overlap: two tap targets sharing a quarter of the smaller.",
         )
     }
@@ -91,6 +92,8 @@ class MainActivity : Activity() {
     private var shape: Shape? = null
     /** The finding in focus, by [Entry.id]: null until one is chosen (the walk picks the first), "" for none. */
     private var focus: String? = null
+    /** Cornice: the home page on show in that shape, when no finding is in focus. */
+    private var leaf = 0
     /** One frame at a time (the cover): the build before is on show, not this one. */
     private var seeThen = false
     /** The folded lines opened: still there, gone, set aside. */
@@ -133,6 +136,7 @@ class MainActivity : Activity() {
             shape = b.getString("shape")?.let { Shape.byKey(it) }
             focus = b.getString("focus")
             seeThen = b.getBoolean("then")
+            leaf = b.getInt("leaf")
             b.getStringArrayList("leaves")?.forEach { n -> Standing.entries.firstOrNull { it.name == n }?.let { leaves += it } }
             opened = b.getBoolean("opened")
         }
@@ -155,6 +159,7 @@ class MainActivity : Activity() {
         shape?.let { out.putString("shape", it.key) }
         focus?.let { out.putString("focus", it) }
         out.putBoolean("then", seeThen)
+        out.putInt("leaf", leaf)
         out.putStringArrayList("leaves", ArrayList(leaves.map { it.name }))
         out.putBoolean("opened", opened)
     }
@@ -172,6 +177,7 @@ class MainActivity : Activity() {
                 p.begin(packageName, asBuild = i.getIntExtra("as-build", 0).takeIf { it > 0 }?.toLong())
                 startActivity(Intent(this, Fixture::class.java).putExtra("edition", i.getIntExtra("edition", 1)))
             }
+            else if (what == "fixture-home") { p.beginHome(stand = packageName); startActivity(Intent(this, FixtureHome::class.java)) }
             else if (what == "fixture-long") { p.begin(packageName); startActivity(Intent(this, FixtureLong::class.java)) }
             else walk(what)
         }
@@ -195,6 +201,12 @@ class MainActivity : Activity() {
     private fun walk(pkg: String) {
         val p = Probe.live
         if (p == null) { askService(); return }
+        if (pkg == Hang.PKG) {
+            sheet?.dismiss()
+            p.beginHome()
+            startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return
+        }
         val launch = packageManager.getLaunchIntentForPackage(pkg) ?: return
         sheet?.dismiss()
         p.begin(pkg)
@@ -252,9 +264,14 @@ class MainActivity : Activity() {
             row(Row(this@MainActivity, "Switch on the service", "Android asks once. Collaudo reads the screen only during a walk.", endValue("Open  ›", Kit.CHAMPAGNE)) { askService() })
         })
 
-        screen.section("Walk an app", Tier.APP)
+        screen.section("Walk", Tier.APP)
         val apps = Card(this)
         val list = candidates()
+        // Cornice (24 Dec 2026): the widgets where they hang, before any one app
+        runs.firstOrNull { it.home }.let { last ->
+            apps.row(Row(this, Hang.TITLE, "Every Cerniera widget as it hangs, with your own music, diary and weather" + (last?.let { "\nLast walk: ${DAY.format(Date(it.id))}, " + held(it).words } ?: ""),
+                endValue("Walk  ›", Kit.CHAMPAGNE)) { walk(Hang.PKG) })
+        }
         if (list.isEmpty()) apps.row(Row(this, "No Cerniera apps found", "Install one from Officina"))
         list.forEach { a ->
             val last = runs.firstOrNull { it.pkg == a.pkg }
@@ -275,8 +292,8 @@ class MainActivity : Activity() {
         runs.take(16).forEach { r ->
             val c = held(r)
             val lead = c.then == null || c.count(Standing.NEW) + c.count(Standing.BACK) > 0
-            val lamp = endValue(if (c.asking == 0) "Clean" else "${c.asking}", if (c.asking == 0) Kit.GOOD else if (lead) Kit.ROSSO else Kit.CHAMPAGNE)
-            walks.row(Row(this, "${r.title} · build ${r.version}", "${r.shots.size} of 5 shapes · ${DAY.format(Date(r.id))}\n" + c.words.replaceFirstChar { it.uppercase() } + (c.since?.let { " $it" } ?: ""), lamp) { choose(r.id) })
+            val lamp = endValue(if (c.asking == 0) (if (r.gaps) "Part read" else "Clean") else "${c.asking}", if (c.asking == 0) (if (r.gaps) Kit.WARN else Kit.GOOD) else if (lead) Kit.ROSSO else Kit.CHAMPAGNE)
+            walks.row(Row(this, if (r.home) r.title else "${r.title} · build ${r.version}", "${r.shots.size} of ${r.shapes.size} shapes · ${DAY.format(Date(r.id))}\n" + c.words.replaceFirstChar { it.uppercase() } + (c.since?.let { " $it" } ?: ""), lamp) { choose(r.id) })
         }
         screen.add(walks)
 
@@ -369,7 +386,7 @@ class MainActivity : Activity() {
     }
 
     /** A walk opens on what changed, with nothing chosen by hand yet. */
-    private fun fresh() { shape = null; focus = null; seeThen = false; leaves.clear() }
+    private fun fresh() { shape = null; focus = null; leaf = 0; seeThen = false; leaves.clear() }
 
     /** Narrow: the walk rises in a sheet. */
     private fun showSheet(run: Run) {
@@ -402,7 +419,7 @@ class MainActivity : Activity() {
         land = false
     }
 
-    private fun buildName(run: Run, other: Run?) = if (other != null && other.version == run.version) (if (run.id < other.id) "Walk before" else "This walk") else "Build ${run.version}"
+    private fun buildName(run: Run, other: Run?) = if (run.home || (other != null && other.version == run.version)) (if (other != null && run.id < other.id) "Walk before" else "This walk") else "Build ${run.version}"
 
     /** The finding in focus: the one tapped, or, when the walk opens, the first that asks to be looked at. */
     private fun focused(c: Compared): Entry? = focus.let { f -> if (f == null) c.entries.firstOrNull { it.standing.asks && it.standing != Standing.STILL } else c.entries.firstOrNull { it.id == f } }
@@ -433,9 +450,12 @@ class MainActivity : Activity() {
         into.addView(text(dated(run, c), 13.5f, Kit.MUTED).apply { setPadding(px(2), px(2), 0, 0) })
     }
 
-    private fun dated(run: Run, c: Compared) = "Build ${run.version} · ${DAY.format(Date(run.id))}" + (c.then?.let {
-        "\nAgainst " + (if (it.version == run.version) "the walk before" else "build ${it.version}") + " · ${DAY.format(Date(it.id))}"
-    } ?: "\nThe first walk of this app kept here")
+    /** The widget apps and their builds: "Fold Widgets 221, Nodo 135". */
+    private fun builds(run: Run) = run.builds.entries.joinToString(", ") { "${it.key} ${it.value}" }
+
+    private fun dated(run: Run, c: Compared) = (if (run.home) builds(run).let { if (it.isEmpty()) "" else "$it\n" } + DAY.format(Date(run.id)) else "Build ${run.version} · ${DAY.format(Date(run.id))}") + (c.then?.let {
+        "\nAgainst " + (if (run.home || it.version == run.version) "the walk before" else "build ${it.version}") + " · ${DAY.format(Date(it.id))}"
+    } ?: if (run.home) "\nThe first walk of the home screens kept here" else "\nThe first walk of this app kept here")
 
     /** The counts, and nothing that is nought: after a good build, one number. */
     private fun counts(c: Compared, into: LinearLayout, size: Float = 44f, gap: Float = 26f) {
@@ -456,7 +476,7 @@ class MainActivity : Activity() {
             one(c.count(Standing.STILL), "still there", Kit.INK)
             one(c.count(Standing.OPEN), "not compared", Kit.INK)
         }
-        if (row.childCount == 0) row.addView(text(if (c.run.shots.isEmpty()) "Nothing walked" else if (c.count(Standing.ASIDE) > 0) "Nothing else to look at" else "Clean", size * 0.7f, Kit.GOOD, displayFace = true))
+        if (row.childCount == 0) row.addView(text(if (c.run.shots.isEmpty()) "Nothing walked" else if (c.count(Standing.ASIDE) > 0) "Nothing else to look at" else if (c.run.gaps) "Part read" else "Clean", size * 0.7f, if (c.run.gaps) Kit.WARN else Kit.GOOD, displayFace = true))
         into.addView(row)
         parts["counts"] = row
     }
@@ -490,7 +510,7 @@ class MainActivity : Activity() {
             val worse = list.count { it.worse }
             val sub = when (s) {
                 Standing.STILL -> if (worse > 0) "$worse worse than before" else "No worse than before"
-                Standing.GONE -> "Found ${if (c.then?.version == c.run.version) "in the walk before" else "in build ${c.then?.version}"}, not this time"
+                Standing.GONE -> "Found ${if (c.run.home || c.then?.version == c.run.version) "in the walk before" else "in build ${c.then?.version}"}, not this time"
                 else -> list.map { it.judged?.says }.distinct().singleOrNull() ?: list.mapNotNull { it.judged?.reason }.groupBy { it }.entries.joinToString(", ") { "${it.value.size} ${it.key.word.lowercase()}" }
             }
             val open = s in leaves || focused(c)?.standing == s
@@ -512,7 +532,7 @@ class MainActivity : Activity() {
         val at = shown(c)?.let { e.at(it) } ?: e.spots.first()
         val f = (at.now ?: at.was)!!
         val lines = ArrayList<String>()
-        lines += (e.detail ?: f.detail) + if (f.page > 0) ", lower down (screenful ${f.page + 1})" else ""
+        lines += (e.detail ?: f.detail) + if (f.page > 0) (if (c.run.home) ", page ${f.page + 1}" else ", lower down (screenful ${f.page + 1})") else ""
         lines += if (walked.size > 1 && e.shapes.containsAll(walked)) "In every shape walked" else e.shapes.joinToString(", ") { it.plain }.replaceFirstChar { it.uppercase() }
         if (e.worse) e.spots.first { it.worse }.let { lines += "Worse: was ${it.was!!.detail}" }
         e.wasCalled?.let { lines += "Was called “$it”" }
@@ -546,7 +566,7 @@ class MainActivity : Activity() {
         val shot = run.shot(s); val pair = (if (old) c.run else c.then)?.shot(s)
         val e = focused(c); val spot = e?.at(s)
         val mine = if (old) spot?.was else spot?.now
-        val page = mine?.page?.takeIf { it == 0 || shot?.picture(it) != null } ?: 0
+        val page = (mine?.page ?: leaf.takeIf { run.home && !old && e == null } ?: 0).takeIf { it == 0 || shot?.picture(it) != null } ?: 0
         // Every finding of the walk before wears the colour of what became of it
         val was = if (old) c.entries.flatMap { x -> x.spots.filter { it.shape == s }.mapNotNull { p -> p.was?.let { it to x.standing } } } else emptyList()
         return FrameView(this, Runs.dir(this, run.id), shot, maxH, page = page, like = pair, shape = s,
@@ -566,6 +586,12 @@ class MainActivity : Activity() {
         val shot = c.run.shot(s) ?: return emptyList()
         val spot = focused(c)?.at(s)
         val out = ArrayList<Pair<String, Int>>()
+        if (c.run.home) {
+            val read = shot.hung.orEmpty().count { it.spoke }; val on = shot.pages.size + 1
+            if (read > 0) out += "$read widget${if (read == 1) "" else "s"} read" + (if (on > 1) " on $on pages" else "") to Kit.MUTED
+            shot.note?.let { out += it to Kit.WARN }
+            return out
+        }
         if (spot != null && spot.now == null && (spot.was?.page ?: 0) > 0) out += "Clean lower down this time, so no picture was kept of it: this build shows the shape at rest." to Kit.MUTED
         if (spot != null && spot.was == null && (spot.now?.page ?: 0) > 0 && c.then?.shot(s) != null) out += "Clean lower down last time, so no picture was kept of it: the build before shows the shape at rest." to Kit.MUTED
         lowerLine(shot)?.let { out += it to if (shot.lower?.interrupted == true) Kit.WARN else Kit.MUTED }
@@ -600,26 +626,31 @@ class MainActivity : Activity() {
         val film = Film(this).apply { setPadding(px(12), paddingTop, px(12), paddingBottom) }
         val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val lamps = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(px(12), px(8), px(12), 0) }
-        Shape.entries.forEach { s ->
+        // Of the home screens every page has its frame; of an app, every shape
+        val home = c.run.home
+        c.run.shapes.flatMap { s -> (0..(if (home) c.run.shot(s)?.pages?.size ?: 0 else 0)).map { s to it } }.forEach { (s, pg) ->
             val shot = c.run.shot(s)
             val w = px(if (s == Shape.COVER_UP) 56 else 92)
-            fun go() { shape = s; refresh() }
-            film.addView(FrameView(this, dir, shot, px(120), like = c.then?.shot(s), shape = s, tint = { f -> tone(c.standing(s, f), f.kind) }).apply {
-                focus = e?.at(s)?.now?.key ?: e?.key; chosen = s == pick
+            val on = s == pick && (!home || pg == (e?.at(s)?.now?.page ?: leaf))
+            fun go() { shape = s; if (home) { leaf = pg; focus = "" }; refresh() }
+            film.addView(FrameView(this, dir, shot, px(120), page = pg, like = c.then?.shot(s), shape = s, tint = { f -> tone(c.standing(s, f), f.kind) }).apply {
+                focus = e?.at(s)?.now?.key ?: e?.key; chosen = on
                 if (shot != null || c.then?.shot(s) != null) setOnClickListener { go() }
                 if (land) land()
             }, LinearLayout.LayoutParams(w, -2).apply { marginEnd = px(12); gravity = Gravity.CENTER_VERTICAL })
-            val here = shot?.findings.orEmpty().map { c.standing(s, it) }
+            val here = (if (home) shot?.findings(pg) else shot?.findings).orEmpty().map { c.standing(s, it) }
             val lamp = when {
                 shot == null -> Kit.HAIRLINE
                 here.any { it == Standing.NEW || it == Standing.BACK } || (c.then == null && here.any { it.asks }) -> Kit.ROSSO
                 here.any { it.asks } -> Kit.CHAMPAGNE
+                // Nothing found, but not every widget here was read
+                shot.hung?.filter { it.page == pg }?.let { l -> l.isEmpty() || l.any { !it.spoke } } == true -> Kit.WARN
                 else -> Kit.GOOD
             }
             lamps.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
                 addView(View(this@MainActivity).apply { background = rounded(lamp, px(3).toFloat()) }, LinearLayout.LayoutParams(px(6), px(6)))
-                addView(text(s.title.replace(", ", "\n"), 10.5f, if (s == pick) Kit.INK else Kit.MUTED).apply { gravity = Gravity.CENTER; setPadding(0, px(6), 0, 0) })
+                addView(text(s.title.replace(", ", "\n") + (if (pg > 0) " · ${pg + 1}" else ""), 10.5f, if (on) Kit.INK else Kit.MUTED).apply { gravity = Gravity.CENTER; setPadding(0, px(6), 0, 0) })
             }, LinearLayout.LayoutParams(w, -2).apply { marginEnd = px(12) })
         }
         row.addView(film, LinearLayout.LayoutParams(-2, -2)); row.addView(lamps)
@@ -640,7 +671,9 @@ class MainActivity : Activity() {
             val lines = buildString {
                 append("${pick.shape.title}: ${dp(pick.screenW)} × ${dp(pick.screenH)} dp at ${"%.2f".format(Locale.UK, d)}× (${pick.screenW} × ${pick.screenH} px)\n")
                 pick.lower?.let { append("Read ${it.screens} screenful${if (it.screens == 1) "" else "s"} in ${it.lists} list${if (it.lists == 1) "" else "s"}\n") }
-                pick.findings.forEach { f -> append("\n${c.standing(pick.shape, f).word}. ${f.kind.word}: ${f.label}${if (f.page > 0) " (screenful ${f.page + 1})" else ""}\n  ${dp(f.box.l)}, ${dp(f.box.t)} to ${dp(f.box.r)}, ${dp(f.box.b)} dp · ${f.key}\n") }
+                pick.hung?.forEach { h -> append("\n${h.title}: ${dp(h.box.w)} × ${dp(h.box.h)} dp at ${dp(h.box.l)}, ${dp(h.box.t)}${if (h.page > 0) ", page ${h.page + 1}" else ""}") }
+                if (!pick.hung.isNullOrEmpty()) append("\n")
+                pick.findings.forEach { f -> append("\n${c.standing(pick.shape, f).word}. ${f.kind.word}: ${f.label}${if (f.page > 0) " (${if (pick.hung != null) "page" else "screenful"} ${f.page + 1})" else ""}\n  ${dp(f.box.l)}, ${dp(f.box.t)} to ${dp(f.box.r)}, ${dp(f.box.b)} dp · ${f.key}\n") }
             }
             body.addView(text(lines.trim(), 12.5f, Kit.MUTED).apply { setTextIsSelectable(true) })
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(14) })
@@ -781,7 +814,7 @@ class MainActivity : Activity() {
                     override fun afterTextChanged(t: Editable?) { q.words = t?.toString() ?: "" }
                 })
             })
-            s.body.addView(text("It also comes back if it turns up in another shape. Officina is told the shape is clean with what was set aside, never plainly clean.", 13f, Kit.MUTED).apply { setPadding(px(4), px(14), px(4), 0) })
+            s.body.addView(text("It also comes back if it turns up in another shape." + if (run.home) "" else " Officina is told the shape is clean with what was set aside, never plainly clean.", 13f, Kit.MUTED).apply { setPadding(px(4), px(14), px(4), 0) })
             if (e.standing == Standing.ASIDE) s.body.addView(primary("Bring it back", filled = false) { judge(judged.filter { it.id != e.judged?.id }, run.pkg); s.dismiss() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(16) })
             aboveKeyboard(s)
             s.body.post { parts["judge"] = (s.body.parent.parent as? View)?.let { button(it, if (e.standing == Standing.ASIDE) "Keep" else "Set aside") } }
@@ -828,7 +861,7 @@ class MainActivity : Activity() {
                     list.sortedByDescending { it.id }.forEach { j ->
                         val last = runs.firstOrNull { it.pkg == j.pkg }
                         val unseen = last != null && last.id > j.id && held(last).entries.none { it.judged?.id == j.id }
-                        val sub = "${j.says}\nBuild ${j.build}, ${DAY.format(Date(j.id))}" + (if (unseen) "\nNot found in its last walk" else "")
+                        val sub = "${j.says}\n${if (j.pkg == Hang.PKG) "" else "Build ${j.build}, "}${DAY.format(Date(j.id))}" + (if (unseen) "\nNot found in its last walk" else "")
                         card.row(Row(this, "${j.kind.word} · ${j.label}", sub, endValue("Bring back", Kit.CHAMPAGNE)) { judge(judged.filter { it.id != j.id }, j.pkg); fill() })
                     }
                     s.body.addView(card)
@@ -843,9 +876,9 @@ class MainActivity : Activity() {
     /** Plain words, to paste into a chat: what that build changed first, then how each shape was walked. */
     private fun report(c: Compared) = buildString {
         val r = c.run
-        append("${r.title}, build ${r.version}, walked on the Fold (Collaudo, ${DAY.format(Date(r.id))})\n")
-        c.then?.let { append(if (it.version == r.version) "Against the walk before, ${DAY.format(Date(it.id))}\n" else "Against build ${it.version}, walked ${DAY.format(Date(it.id))}\n") }
-        append("Build ${r.version}: ${c.words}\n")
+        append("${r.title}, ${if (r.home) builds(r) else "build ${r.version}"}, walked on the Fold (Collaudo, ${DAY.format(Date(r.id))})\n")
+        c.then?.let { append(if (r.home || it.version == r.version) "Against the walk before, ${DAY.format(Date(it.id))}\n" else "Against build ${it.version}, walked ${DAY.format(Date(it.id))}\n") }
+        append(if (r.home) "${c.words.replaceFirstChar { it.uppercase() }}\n" else "Build ${r.version}: ${c.words}\n")
         for (s in Standing.entries) {
             val list = c.of(s)
             if (list.isEmpty()) continue
@@ -855,7 +888,7 @@ class MainActivity : Activity() {
                 val d = e.detail
                 if (d != null) append(" ($d); ${e.shapes.joinToString(", ") { it.plain }}")
                 else append("; " + e.spots.joinToString(", ") { "${it.shape.plain} (${(it.now ?: it.was)!!.detail})" })
-                if (e.spots.any { ((it.now ?: it.was)!!.page) > 0 }) append("; lower down")
+                if (e.spots.any { ((it.now ?: it.was)!!.page) > 0 }) append(if (r.home) "; on a further page" else "; lower down")
                 if (e.worse) append("; worse, was ${e.spots.first { it.worse }.was!!.detail}")
                 e.wasCalled?.let { append("; was called \"$it\"") }
                 if (s == Standing.BACK) append("; ${e.whys.joinToString("; ").replaceFirstChar { it.lowercase() }}")
@@ -865,12 +898,12 @@ class MainActivity : Activity() {
         }
         if (c.left.isNotEmpty()) { append("\nLeft out of the comparison\n"); c.left.forEach { append("· $it\n") } }
         append("\nShapes\n")
-        Shape.entries.forEach { s ->
+        r.shapes.forEach { s ->
             val shot = r.shot(s)
             append("· ${s.title}: ")
             append(when {
                 shot == null -> "not walked (${r.missed[s]?.lowercase() ?: "skipped"})"
-                shot.findings.isEmpty() -> "clean${shot.note?.let { " ($it)" } ?: ""}${lowerWords(shot)}"
+                shot.findings.isEmpty() -> "${if (shot.hung?.none { it.spoke } == true) "nothing read" else "clean"}${shot.note?.let { " ($it)" } ?: ""}${lowerWords(shot)}"
                 s in c.cleanButAside -> "clean, ${c.cleanButAside[s]} set aside${lowerWords(shot)}"
                 else -> "${shot.findings.count { c.standing(s, it).asks }} to look at${lowerWords(shot)}"
             }).append('\n')

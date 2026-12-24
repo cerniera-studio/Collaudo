@@ -88,13 +88,13 @@ data class Compared(
             add(count(Standing.NEW), "new"); add(count(Standing.BACK), "came back"); add(count(Standing.GONE), "gone")
             add(count(Standing.STILL), "still there"); add(count(Standing.OPEN), "not compared")
         }
-        if (parts.isEmpty()) parts += if (run.shots.isEmpty()) "nothing walked" else if (count(Standing.ASIDE) > 0) "nothing else to look at" else "clean in every shape walked"
+        if (parts.isEmpty()) parts += if (run.shots.isEmpty()) "nothing walked" else if (count(Standing.ASIDE) > 0) "nothing else to look at" else if (run.gaps) "nothing found in the widgets read" else "clean in every shape walked"
         add(count(Standing.ASIDE), "set aside")
         return parts.joinToString(", ")
     }
 
     /** "since build 60", or for two walks of one build, "since the walk before". */
-    val since: String? get() = then?.let { if (it.version != run.version) "since build ${it.version}" else "since the walk before" }
+    val since: String? get() = then?.let { if (it.version != run.version && !run.home) "since build ${it.version}" else "since the walk before" }
 }
 
 /**
@@ -169,7 +169,9 @@ object Riscontro {
      */
     private fun likeness(kindA: Kind, keyA: String, boxA: Box, dA: Float, pageA: Int, kindB: Kind, keyB: String, boxB: Box, dB: Float, pageB: Int): Int {
         if (kindA != kindB) return 0
-        val here = pageA == pageB && sharing(boxA, dA, boxB, dB) >= SAME_PLACE
+        // Home pages and the cards of a stack come round in no fixed order: a widget is itself on any of them
+        val widget = Hang.widgetOf(keyA)
+        val here = (pageA == pageB || (widget != null && widget == Hang.widgetOf(keyB))) && sharing(boxA, dA, boxB, dB) >= SAME_PLACE
         val alike = base(keyA) == base(keyB)
         return when {
             alike && here -> 4
@@ -238,6 +240,12 @@ object Riscontro {
             if (then != null && old == null) left += "${shape.title}: not walked last time"
             val pair = old?.let { pairs(now, it) }.orEmpty()
             var unsureNow = 0
+            // Cornice: a widget not read in one of the walks has nothing to be held against
+            fun read(s: Shot) = s.hung?.filter { it.spoke }?.map { it.key }?.toSet()
+            val readNow = read(now); val readThen = old?.let { read(it) }
+            fun unread(f: Finding, by: Set<String>?) = Hang.widgetOf(f.key)?.let { by == null || it !in by } == true
+            val strangers = LinkedHashSet<String>(); val absent = LinkedHashSet<String>()
+            fun called(f: Finding) = f.label.substringBefore(": ")
             for (f in now.findings) {
                 val r = ruled[f]; val was = pair[f]
                 val s = when {
@@ -245,13 +253,15 @@ object Riscontro {
                     r != null -> Standing.BACK
                     was != null -> Standing.STILL
                     old == null -> Standing.OPEN
-                    f.page > 0 && !deep(old) -> { unsureNow++; Standing.OPEN }
+                    unread(f, readThen) -> { strangers += called(f); Standing.OPEN }
+                    now.hung == null && f.page > 0 && !deep(old) -> { unsureNow++; Standing.OPEN }
                     else -> Standing.NEW
                 }
                 val worse = was != null && old != null && worse(f.kind, bad(f, now.density), bad(was, old.density))
                 spots += s to Spot(shape, f, was, r?.why, r?.judged, worse)
             }
             if (unsureNow > 0) left += "${shape.title}, lower down: not read to the end last time"
+            if (strangers.isNotEmpty()) left += "${shape.title}: ${strangers.joinToString(", ")} not read last time"
             if (old == null) continue
             // Gone, unless it had been set aside (a false alarm that stops is no repair) or may only be unread
             val hushed = rulings(then, old, judged)
@@ -259,9 +269,11 @@ object Riscontro {
             var unsureThen = 0
             for (f in old.findings) {
                 if (f in kept || hushed[f]?.quiet == true) continue
-                if (f.page > 0 && !deep(now)) { unsureThen++; continue }
+                if (unread(f, readNow)) { absent += called(f); continue }
+                if (now.hung == null && f.page > 0 && !deep(now)) { unsureThen++; continue }
                 spots += Standing.GONE to Spot(shape, null, f)
             }
+            if (absent.isNotEmpty()) left += "${shape.title}: ${absent.joinToString(", ")} not read this time, so what was found there can't be called gone"
             if (unsureThen > 0) left += "${shape.title}, lower down: not read to the end this time, so $unsureThen found there before can't be called gone"
         }
         val entries = spots.groupBy { (s, p) -> val f = (p.now ?: p.was)!!; Triple(s, f.kind, f.key) }.map { (k, list) ->

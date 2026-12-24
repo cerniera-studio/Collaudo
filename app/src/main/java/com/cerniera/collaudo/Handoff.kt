@@ -23,7 +23,8 @@ object Handoff {
     fun setEnabled(c: Context, on: Boolean) = c.getSharedPreferences("collaudo", Context.MODE_PRIVATE).edit().putBoolean("handoff", on).apply()
 
     fun send(c: Context, run: Run) {
-        if (Build.VERSION.SDK_INT < 34 || !enabled(c)) return
+        // The home screens hold several apps' widgets, so they belong on no one app's bench
+        if (Build.VERSION.SDK_INT < 34 || !enabled(c) || run.home) return
         val held = Riscontro.compare(run, Runs.all(c), Judgements.all(c))
         val aside = held.cleanButAside.entries.toList()
         val i = Intent(ACTION).setClassName(OFFICINA, "$OFFICINA.CollaudoResult")

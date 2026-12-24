@@ -84,7 +84,7 @@ jobs:
   emulator-test:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
 
@@ -97,6 +97,20 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+
+      # Cornice: the family's widgets, hosted and read for real. A build from a branch called cornice is
+      # taken while it is newer than main's, so the apps' half can be tried before it is merged
+      - name: Fetch the family's widgets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p widgets
+          for r in fold-widgets nodo Dorso Riserva; do
+            line=$(gh api "repos/cerniera-studio/$r/releases?per_page=30" --jq '[.[] | select((.prerelease | not) or (.name | endswith("(cornice)")))] | sort_by(.tag_name | ltrimstr("build-") | tonumber) | last | "\(.tag_name) \([.assets[] | select(.name | endswith(".apk"))][0].id)"')
+            echo "$r: $line"
+            gh api -H "Accept: application/octet-stream" "repos/cerniera-studio/$r/releases/assets/${line##* }" > "widgets/$r.apk" || rm -f "widgets/$r.apk"
+          done
+          ls -l widgets
 
       - name: Run on emulator
         uses: reactivecircus/android-emulator-runner@v2
@@ -118,6 +132,8 @@ jobs:
             shapes.txt
             deep.txt
             riscontro.txt
+            cornice.txt
+            cornice-pages/*.jpg
             windows.txt
             pictures.txt
             app-log.txt
@@ -135,6 +151,8 @@ jobs:
             shapes.txt
             deep.txt
             riscontro.txt
+            cornice.txt
+            cornice-pages/*.jpg
             windows.txt
             app-log.txt
 
