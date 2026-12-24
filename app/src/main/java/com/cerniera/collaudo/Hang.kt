@@ -100,7 +100,7 @@ object Hang {
             val over = if (w.scrolling) emptyList() else listOf("left" to seen.l - w.box.l, "top" to seen.t - w.box.t, "right" to w.box.r - seen.r, "bottom" to w.box.b - seen.b)
             if (!w.scrolling && seen.empty) add(Kind.PAST, w, quote(w.text), "none of it can be seen", 100f)
             else over.maxByOrNull { it.second }?.takeIf { it.second > past }?.let { (side, by) ->
-                add(Kind.PAST, w, quote(w.text), "runs ${dp(by)} dp past the $side", 100f * (1f - seen.area.toFloat() / w.box.area))
+                add(Kind.PAST, w, quote(w.text), "runs ${dp(by)} dp past the $side edge", 100f * (1f - seen.area.toFloat() / w.box.area))
             }
             if (w.full != null) {
                 val kept = w.text.trimEnd('…').length
