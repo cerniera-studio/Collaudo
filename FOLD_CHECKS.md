@@ -37,7 +37,7 @@ Things the emulator can't show, checked by hand on the Galaxy Z Fold 8 Ultra.
 - [x] Walking an app again after a new build opens on what changed, and the counts match what you see in the two builds
 - [x] A view with a clock or a count in it reads as still there, not as one gone and one new
 - [x] Hold a finding: the sheet rises with its reason, and the keyboard never covers the field or the button
-- [ ] Main screen upright: the splice between the two builds sits on the crease
+- [x] Main screen upright: the splice between the two builds sits on the crease
 - [ ] Main screen turned, and half-folded on its side: the build before above the crease, this one below
 - [x] Back closes the question, then the walk, then Collaudo
 
