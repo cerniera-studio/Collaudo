@@ -46,8 +46,8 @@ Things the emulator can't show, checked by hand on the Galaxy Z Fold 8 Ultra.
 - [ ] Walk, Home screens: the home screen comes forward and the pill counts the widgets as they are read
 - [ ] Every Cerniera widget on the cover is read, and the results show each hung in its frame with your own music, diary and weather in it <!-- giro: cover -->
 - [ ] The same on the main screen, upright and turned <!-- giro: main -->
-- [ ] Smart Launcher's pages: Collaudo turns them itself, or asks for a swipe and carries on once you do
-- [ ] A widget stack: each card is read as it comes round, and none is caught half way
+- [x] Smart Launcher's pages: Collaudo turns them itself, or asks for a swipe and carries on once you do
+- [x] A widget stack: each card is read as it comes round, and none is caught half way
 - [ ] A word that looks cut or crossed to your eye is in the list, and nothing in the list looks fine to your eye
 - [ ] The outlines sit exactly on the words they name
 
