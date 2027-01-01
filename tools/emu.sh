@@ -1,7 +1,10 @@
 # Sourced by the emulator scripts. shot NAME, shape SIZE DENSITY ROTATION, layout, crashed
 PKG=com.cerniera.collaudo
 shot() { timeout 20 adb exec-out screencap -p > "shot-$1.png"; }
-shape() { adb shell wm density "$2"; adb shell wm size "$1"; turn "$3"; sleep 3; }
+# shape SIZE DENSITY ROTATION: turned first, then resized, so the phone never passes through a shape nobody asked for
+# (from the turned cover straight to the main screen, it was the turned main screen for some seconds, and a walk began
+# there: build 111). Then the turn again, as a resize can undo it.
+shape() { turn "$3"; adb shell wm density "$2"; adb shell wm size "$1"; sleep 1; turn "$3"; sleep 1; }
 # turn 0|1: turns the display and checks that it turned, and stays turned. On some runs (builds 43 and 47) the
 # setting alone never took, the whole walk stayed upright and every later check failed for it. On others (90 and 106)
 # it took, and two seconds later the display fell back, with the script already waiting for a shape that was gone.
@@ -9,16 +12,19 @@ turn() {
   WANT=$1
   unblock
   want=$([ "$1" = 1 ] && echo ROTATION_90 || echo ROTATION_0)
-  for try in 1 2 3 4 5 6; do
+  held=0
+  adb shell settings put system accelerometer_rotation 0
+  adb shell settings put system user_rotation "$1"
+  for i in $(seq 1 40); do
+    sleep 1
+    if turned "$want"; then held=$((held + 1)); [ "$held" -ge 3 ] && return 0; continue; fi
+    held=0
+    # Asked again at once: a display on its way can be sent back by the old setting, written again behind this one
     adb shell settings put system accelerometer_rotation 0
     adb shell settings put system user_rotation "$1"
-    [ "$try" -gt 1 ] && adb shell wm user-rotation lock "$1" >/dev/null 2>&1
-    held=0
-    for i in 1 2 3 4 5 6 7; do
-      sleep 1
-      if turned "$want"; then held=$((held + 1)); [ "$held" -ge 3 ] && return 0; else held=0; fi
-    done
-    adb shell settings put system user_rotation $((1 - $1)); adb shell input keyevent KEYCODE_WAKEUP; sleep 1
+    adb shell wm user-rotation lock "$1" >/dev/null 2>&1
+    # Still not, for a long while: the other way and back, as some emulators need (builds 43 and 47)
+    [ $((i % 12)) = 0 ] && { adb shell settings put system user_rotation $((1 - $1)); adb shell input keyevent KEYCODE_WAKEUP; sleep 1; }
   done
   echo "::warning::The emulator would not turn to $want: $(adb shell dumpsys window displays | grep -iE 'rotation' | head -12 | tr -s ' ' | tr '\n' ';')"
   return 1
