@@ -675,7 +675,7 @@ class MainActivity : Activity() {
 
         // Giulietta: the numbers stay folded away
         val pick = shown(c)?.let { run.shot(it) }
-        if (pick != null) into.addView(Fold(this, "The numbers", "Boxes and sizes in dp").apply {
+        if (pick != null) into.addView(Fold(this, "The numbers", "Boxes and sizes in dp, frames in ms").apply {
             val d = pick.density
             fun dp(px: Int) = (px / d + 0.5f).toInt()
             val lines = buildString {
