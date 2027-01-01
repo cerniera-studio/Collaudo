@@ -35,6 +35,8 @@ unblock() {
 }
 # While waiting for something: the display is still as it was turned, and nothing lies over it
 steady() {
+  # PROOF ONLY
+  echo "$(adb shell date +%T) want $WANT $(adb shell dumpsys window displays | grep -o 'mDisplayRotation=ROTATION_[0-9]*' | head -1) $(adb shell dumpsys window windows | grep -oE 'Not Responding: [a-zA-Z.]+|mCurrentFocus=.*' | sort -u | tr '\n' ' ') launcher $(adb shell ps -o S,PID,NAME -A | grep nexuslauncher | tr -s ' ')" >> watch.txt
   unblock
   [ -z "$WANT" ] && return 0
   want=$([ "$WANT" = 1 ] && echo ROTATION_90 || echo ROTATION_0)
