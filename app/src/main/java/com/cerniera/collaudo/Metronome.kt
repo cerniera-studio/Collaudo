@@ -11,6 +11,12 @@ fun setTimeFrames(c: Context, on: Boolean) = c.getSharedPreferences("collaudo", 
 
 /** Collaudo's end of the Kit's timer in the app under test. Every call waits for the app, so never on the main thread. */
 class Metronome(private val c: Context, private val pkg: String) {
+    private companion object { const val AHEAD_MS = 1000L }
+
+    /** What the last turn was worked out from, for the trace. */
+    @Volatile var heard = ""
+        private set
+
     /** The app has the timer: it is on a Kit that carries it, and isn't Google Play's version. */
     val there: Boolean get() = runCatching { c.packageManager.resolveContentProvider(Wire.authority(pkg), 0) != null }.getOrDefault(false)
 
@@ -28,8 +34,11 @@ class Metronome(private val c: Context, private val pkg: String) {
     /** How long the app took to draw itself in a shape reached between these two times, in ms of uptime. */
     fun turn(from: Long, to: Long): Int? {
         if (from <= 0L) return null
-        val b = ask(Wire.READ, Bundle().apply { putLong(Wire.FROM, from * 1_000_000L); putLong(Wire.TO, to * 1_000_000L) }) ?: return null
-        return Singhiozzo.turn(b.getLongArray(Wire.CHANGES) ?: return null, b.getLongArray(Wire.FRAMES) ?: return null)
+        // The app can be told of a turn before Android's own rotation, which is what Collaudo watches, says so
+        val b = ask(Wire.READ, Bundle().apply { putLong(Wire.FROM, (from - AHEAD_MS) * 1_000_000L); putLong(Wire.TO, to * 1_000_000L) }) ?: return null
+        val told = b.getLongArray(Wire.CHANGES) ?: return null; val frames = b.getLongArray(Wire.FRAMES) ?: return null
+        heard = "told ${told.size} times, ${frames.size / 3} frames in ${to - from + AHEAD_MS} ms"
+        return Singhiozzo.turn(told, frames)
     }
 
     /** Every list in front glided once, or null when the app gave nothing or a glide was cut short. */

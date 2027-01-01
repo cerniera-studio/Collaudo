@@ -319,7 +319,7 @@ class Probe : AccessibilityService(), Hinge.Listener {
         if (walk !== w) return
         fun done(t: Timing) {
             t.glides.forEach { trace(s, "glided ${it.box}: ${Singhiozzo.words(it)}, ${it.hitch} ms a second at ${it.hz} Hz") }
-            trace(s, "timed: ${t.glides.size} lists, turn ${t.turn}, ${t.why ?: "nothing in the way"}")
+            trace(s, "timed: ${t.glides.size} lists, turn ${t.turn} (${m.heard}), ${t.why ?: "nothing in the way"}")
             val found = Singhiozzo.findings(t)
             taken(w, s, shot.copy(timing = t, findings = shot.findings + found, places = shot.places + found.associate { it.key to it.box }))
         }

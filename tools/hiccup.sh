@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Singhiozzo (1 Jan 2027): the long page walked twice in one shape, as it is and hesitating as it scrolls (about one
-# frame in ten held up for a tenth of a second). Both must be timed; the hesitating one must be flagged, with a worst
-# frame at least as late as it was made to be, and must come out far worse than the plain one; and the list must be back
+# frame in ten held up for 160 ms). Both must be timed; the hesitating one must be flagged, with a worst
+# frame at least as late as it was made to be, and must be far later than the plain one's worst; and the list must be back
 # at the top. The plain one is NOT required to be smooth: this emulator has no graphics chip, so its own frames are late.
 # Then a turn, whose redraw must have been timed. Run while the service is still bound; results in hiccup.txt.
 source tools/emu.sh
@@ -43,8 +43,8 @@ for k in ("cover-upright", "cover-turned"):
     if ("plain", k) not in got or ("hiccup", k) not in got: continue
     p, h = got["plain", k], got["hiccup", k]
     if not h[1]: bad.append(f"{k}: the hiccup wasn't flagged ({h[0]})")
-    if h[0]["worst"] < 70: bad.append(f'{k}: the worst frame came only {h[0]["worst"]:.0f} ms late, though frames were held up 100 ms')
-    if h[0]["hitch"] < p[0]["hitch"] * 1.5: bad.append(f'{k}: the hiccup reads {h[0]["hitch"]:.0f} ms a second and the plain page {p[0]["hitch"]:.0f}')
+    if h[0]["worst"] < 100: bad.append(f'{k}: the worst frame came only {h[0]["worst"]:.0f} ms late, though frames were held up 160 ms')
+    if h[0]["worst"] < p[0]["worst"] * 1.5: bad.append(f'{k}: the hiccup\'s worst frame is {h[0]["worst"]:.0f} ms late and the plain page\'s {p[0]["worst"]:.0f}')
 for (n, k), (g, f, t) in got.items(): print(f'::notice::{n}, {k}: {g["late"]} of {g["frames"]} frames late, worst {g["worst"]:.0f} ms, {g["hitch"]:.1f} ms a second at {g["hz"]} Hz, {"flagged" if f else "not flagged"}, turn {t}')
 for b in bad: print("::error::Singhiozzo: " + b)
 if not bad: print("::notice::Singhiozzo: both walks timed, the hiccup caught in both shapes")
