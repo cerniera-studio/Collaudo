@@ -26,7 +26,15 @@ say() { echo "$1" | tee -a cornice.txt; }
 # takes its taskbar away and back without end, until it stops responding, turns the display back or runs out of memory
 # (builds 90, 94, 102, 106). Off until its own turn, at the end.
 LAUNCHER=com.google.android.apps.nexuslauncher
-adb shell pm disable-user --user 0 $LAUNCHER; sleep 4
+if [ "$PROVOKE" != 1 ]; then adb shell pm disable-user --user 0 $LAUNCHER; sleep 4; else
+  # PROOF ONLY: the launcher frozen and poked until Android says so, its dialog left up; then the walk begun beneath it
+  adb root; sleep 4; adb wait-for-device; sleep 2
+  adb shell input keyevent KEYCODE_HOME; sleep 4
+  adb shell kill -STOP $(adb shell pidof $LAUNCHER)
+  adb shell input tap 400 300
+  for k in $(seq 1 25); do adb shell dumpsys window windows | grep -q "Not Responding" && break; sleep 2; done
+  adb shell dumpsys window windows | grep -oE "Not Responding: [a-z.]+" | head -1 | sed 's/^/::notice::PROVOKED /'; shot cornice-provoked
+fi
 took() { # SHAPE
   for i in $(seq 1 300); do
     timeout 15 adb shell run-as $PKG cat files/fondo-trace.txt 2>/dev/null | grep -q "^$1: taken" && return 0
@@ -38,11 +46,13 @@ took() { # SHAPE
 latest() { for t in $(seq 1 10); do o=$(timeout 15 adb shell run-as $PKG cat files/runs/latest.json 2>/dev/null); case "$o" in "{"*) echo "$o"; return;; esac; sleep 2; done; }
 
 adb shell run-as $PKG rm -f files/fondo-trace.txt
-shape 823x1920 320 0
+[ "$PROVOKE" = 1 ] || shape 823x1920 320 0
 adb shell am start -n $PKG/.MainActivity --es walk fixture-home
 sleep 4; shot cornice-pill
 took cover-upright; turn 1; took cover-turned
-shape 1503x1568 280 0; took main-upright
+shape 1503x1568 280 0
+[ "$PROVOKE" = 1 ] && { adb shell settings put system user_rotation 1; echo "::notice::PROVOKED the display turned away"; }
+took main-upright
 turn 1; took main-turned
 sleep 6; shot cornice-ended
 # If a shape was never finished, end the walk with what it has, so there is something to read
