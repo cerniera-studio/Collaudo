@@ -2,7 +2,7 @@
 # Adaptive quality, Tier 3 (claude/adaptive-quality.md): Collaudo in a pop-up window on the main
 # screen. Wide, the walk sits in its own pane; shrunk to half width, it becomes one column with the
 # walk still open (in its sheet); widened again, two panes and the same walk. Then a turn keeps the
-# walk. Runs last: it reboots the emulator. Results in windows.txt; any ::error:: fails the run, and
+# walk (in a full window, where the emulator will not turn a pop-up). Runs last: it reboots the emulator. Results in windows.txt; any ::error:: fails the run, and
 # a check the emulator can't set up is a ::warning:: (read them).
 source tools/emu.sh
 : > windows.txt
@@ -54,10 +54,22 @@ resize 1250; set -- $(read_layout); [ "$1" = true ] && [ "$2" = "$latest" ] \
   && say "::notice::Widened to 1250 px: two panes again, the same walk" \
   || say "::error::Widened to 1250 px: expected two panes with walk $latest, got wide=$1 chosen=$2"
 resize 740
-turn 1; sleep 6
-set -- $(read_layout); [ "$2" = "$latest" ] && [ "$3" = True ] \
-  && say "::notice::Turned: the walk kept" \
-  || say "::error::Turned: the walk was lost (chosen=$2 drawn=$3)"
+# With a pop-up open this emulator has never turned: until 1 Jan 2027 this check said "kept" of a display still upright.
+# So the turn is made sure of, and where the pop-up won't have it, it is tried with Collaudo in a full window
+how="in the pop-up"
+if ! turn 1 12 >/dev/null; then
+  turn 0 12 >/dev/null; how="in a full window"
+  adb shell am force-stop $PKG; sleep 2
+  adb shell am start -W --windowingMode 1 -n $PKG/.MainActivity --es open latest >/dev/null; sleep 6
+  before=$(read_layout)
+  turn 1 20 >/dev/null || how=""
+fi
+if [ -z "$how" ]; then say "::warning::Turned: not tried, as this emulator would not turn with pop-up windows allowed (before: $before)"
+else
+  sleep 6; set -- $(read_layout); [ "$2" = "$latest" ] && [ "$3" = True ] \
+    && say "::notice::Turned $how: the walk kept" \
+    || say "::error::Turned $how: the walk was lost (chosen=$2 drawn=$3)"
+fi
 shot win-turned
 turn 0
 

@@ -61,7 +61,10 @@ class SinghiozzoTest {
         // Told twice (a fold is two changes): the longer wait
         assertEquals(310, Singhiozzo.turn(longArrayOf(100 * ms, 415 * ms), f))
         assertNull(Singhiozzo.turn(longArrayOf(), f))
-        assertNull(Singhiozzo.turn(longArrayOf(900 * ms), f))
+        // Told only once it had all been drawn (build 113): the frame that drew it is the long one just before
+        assertEquals(300, Singhiozzo.turn(longArrayOf(900 * ms), f))
+        // Nothing drawn anywhere near it: nothing to say
+        assertNull(Singhiozzo.turn(longArrayOf(9000 * ms), f))
     }
 
     @Test fun aSlowTurnIsSaidButFlagsNothing() {

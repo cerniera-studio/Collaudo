@@ -59,9 +59,13 @@ middle() { layout | python3 -c "import sys,json;l,t,r,b=json.load(sys.stdin)['pa
 shape 823x1920 320 0
 open --es open latest
 before=$(said)
-set -- $(middle first-finding)
-adb shell input swipe "$1" "$2" "$1" "$2" 1100; sleep 3; shot set-aside
-set -- $(middle judge)
+# A hold can go unheard while a slow emulator is still settling the sheet (build 110): held again if nothing opened
+for try in 1 2 3; do
+  set -- $(middle first-finding)
+  adb shell input swipe "$1" "$2" "$1" "$2" 1500; sleep 4; shot set-aside
+  set -- $(middle judge)
+  [ -n "$1" ] && break
+done
 [ -n "$1" ] && adb shell input tap "$1" "$2"; sleep 3; shot set-aside-done
 python3 - "$before" "$(said)" <<'PY' | tee -a shapes.txt
 import sys, json

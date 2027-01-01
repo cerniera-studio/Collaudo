@@ -22,9 +22,15 @@ adb shell am start -W -n $PKG/.MainActivity --ez fixture-widget true
 for try in $(seq 1 20); do adb shell dumpsys accessibility | grep -q "$PKG/.Probe\|$PKG/$PKG.Probe" && break; sleep 1; done
 sleep 25
 say() { echo "$1" | tee -a cornice.txt; }
+# Google's own launcher has no part in the walk of the stand-in, and was behind every stall of it: on the main screen it
+# takes its taskbar away and back without end, until it stops responding, turns the display back or runs out of memory
+# (builds 90, 94, 102, 106). Off until its own turn, at the end.
+LAUNCHER=com.google.android.apps.nexuslauncher
+adb shell pm disable-user --user 0 $LAUNCHER; sleep 4
 took() { # SHAPE
   for i in $(seq 1 300); do
     timeout 15 adb shell run-as $PKG cat files/fondo-trace.txt 2>/dev/null | grep -q "^$1: taken" && return 0
+    [ $((i % 10)) = 0 ] && steady
     sleep 1
   done
   say "::warning::Cornice: $1 wasn't taken within 300 s"
@@ -88,6 +94,8 @@ done
 # The real launcher, with no family widget on it
 adb shell run-as $PKG rm -f files/fondo-trace.txt
 shape 823x1920 320 0
+adb shell pm enable --user 0 $LAUNCHER; sleep 2
+adb shell input keyevent KEYCODE_HOME; sleep 15; unblock
 adb shell am start -n $PKG/.MainActivity --es walk home-screens
 took cover-upright; shot cornice-launcher
 timeout 15 adb shell run-as $PKG cat files/fondo-trace.txt >> cornice.txt

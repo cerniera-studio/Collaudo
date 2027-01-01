@@ -51,6 +51,8 @@ object Singhiozzo {
     const val LEAST_NS = 300_000_000L
     /** An estimate, to settle on the Fold: longer than this to draw a new shape is seen as a pause. */
     const val SLOW_TURN_MS = 400
+    /** A frame begun this close to the app being told of a new shape may be the one that drew it. */
+    const val NEAR_NS = 1_000_000_000L
     const val KEY = "Stutter:Scrolling"
 
     /**
@@ -82,12 +84,16 @@ object Singhiozzo {
 
     /**
      * How long the app took to draw itself after it was told of the new shape, in ms: from each time it was told to
-     * the end of the first frame finished after it, the longest of them. Null where it was never told (half-folding
-     * alone changes nothing for an app).
+     * the end of the first frame finished after it, the longest of them. Android can also resize the app's window, and
+     * have it drawn, before it tells the app (build 113): so the longest frame begun close to the telling counts too.
+     * Null where it was never told (half-folding alone changes nothing for an app).
      */
     fun turn(changes: LongArray, frames: LongArray): Int? {
-        val ends = (0 until frames.size / 3).map { frames[it * 3] + frames[it * 3 + 1] }
-        return changes.toList().mapNotNull { c -> ends.filter { it > c }.minOrNull()?.let { it - c } }.maxOrNull()?.let { (it / 1e6).roundToInt() }
+        val all = (0 until frames.size / 3).map { frames[it * 3] to frames[it * 3 + 1] }
+        return changes.toList().flatMap { c ->
+            listOfNotNull(all.map { (due, took) -> due + took }.filter { it > c }.minOrNull()?.let { it - c },
+                all.filter { (due, _) -> abs(due - c) < NEAR_NS }.maxOfOrNull { (_, took) -> took })
+        }.maxOrNull()?.let { (it / 1e6).roundToInt() }
     }
 
     /** What to look at in a shape: its glides that stutter, the worst as the same fault in every shape. */
