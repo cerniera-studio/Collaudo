@@ -181,6 +181,11 @@ jobs:
   # Cornice (24 Dec 2026): the home screens walked, with the family's own widgets hosted for real (tools/cornice.sh)
   cornice:
     needs: build
+    strategy:
+      fail-fast: false
+      matrix: { n: [1, 2, 3, 4, 5, 6] }
+    env:
+      PROVOKE: ${{ matrix.n > 4 && '1' || '0' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -221,8 +226,17 @@ jobs:
           disable-animations: true
           script: bash tools/cornice.sh
 
-      - name: Attach the walk to the release
+      - uses: actions/upload-artifact@v4
         if: always()
+        with:
+          name: proof-${{ matrix.n }}
+          path: |
+            shot-cornice*.png
+            cornice.txt
+            cornice-log.txt
+
+      - name: Attach the walk to the release
+        if: matrix.n == 1
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}

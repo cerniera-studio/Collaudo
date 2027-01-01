@@ -36,8 +36,18 @@ adb shell run-as $PKG rm -f files/fondo-trace.txt
 shape 823x1920 320 0
 adb shell am start -n $PKG/.MainActivity --es walk fixture-home
 sleep 4; shot cornice-pill
+# PROOF ONLY: Google's launcher frozen on purpose, then the display knocked sideways behind the script's back
+if [ "$PROVOKE" = 1 ]; then
+  adb root; sleep 4; adb wait-for-device
+  L=$(adb shell pidof com.google.android.apps.nexuslauncher); adb shell kill -STOP $L
+  for k in 1 2 3 4 5 6 7 8; do adb shell am broadcast --receiver-foreground -a android.intent.action.CLOSE_SYSTEM_DIALOGS -p com.google.android.apps.nexuslauncher >/dev/null 2>&1 & adb shell input keyevent KEYCODE_HOME; sleep 4; adb shell input tap 400 1000; adb shell dumpsys window windows | grep -q "Application Not Responding" && break; done
+  adb shell dumpsys window windows | grep -o "Application Not Responding: [a-z.A-Z]*" | head -1 | sed 's/^/::notice::PROVOKED /' ; shot cornice-provoked
+  adb shell am start -n $PKG/.MainActivity --es walk fixture-home
+fi
 took cover-upright; turn 1; took cover-turned
-shape 1503x1568 280 0; took main-upright
+shape 1503x1568 280 0
+[ "$PROVOKE" = 1 ] && { adb shell settings put system user_rotation 1; echo "::notice::PROVOKED the display turned away"; }
+took main-upright
 turn 1; took main-turned
 sleep 6; shot cornice-ended
 # If a shape was never finished, end the walk with what it has, so there is something to read
