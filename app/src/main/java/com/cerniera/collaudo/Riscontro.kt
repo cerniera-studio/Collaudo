@@ -113,6 +113,8 @@ object Riscontro {
     const val WORSE_DP = 1f
     /** ...and anything else this many points of itself (a word more or less is not worse). */
     const val WORSE_SHARE = 5f
+    /** A stutter must gain this many ms of lateness a second: two glides of one build differ by less than a fault does. */
+    const val WORSE_STUTTER = 10f
 
     private val NUMBERED = Regex("#\\d+$")
     /** The key without its place among views that read alike ("Toggle:Switch#3"). */
@@ -146,7 +148,7 @@ object Riscontro {
     /** How bad a finding is, in its own kind's measure; a walk kept from before this was measured has only sizes. */
     fun bad(f: Finding, density: Float): Float = if (!f.bad.isNaN()) f.bad else if (f.kind == Kind.SMALL) Rules.short(f.box, density) else Float.NaN
 
-    private fun worse(kind: Kind, now: Float, then: Float) = !now.isNaN() && !then.isNaN() && now - then > if (kind == Kind.SMALL) WORSE_DP else WORSE_SHARE
+    private fun worse(kind: Kind, now: Float, then: Float) = !now.isNaN() && !then.isNaN() && now - then > when (kind) { Kind.SMALL -> WORSE_DP; Kind.STUTTER -> WORSE_STUTTER; else -> WORSE_SHARE }
 
     /** How much of their joint area two boxes share, in dp, so a change of display size doesn't move everything. */
     private fun sharing(a: Box, da: Float, b: Box, db: Float): Float {
@@ -244,6 +246,9 @@ object Riscontro {
             fun read(s: Shot) = s.hung?.filter { it.spoke }?.map { it.key }?.toSet()
             val readNow = read(now); val readThen = old?.let { read(it) }
             fun unread(f: Finding, by: Set<String>?) = Hang.widgetOf(f.key)?.let { by == null || it !in by } == true
+            // Singhiozzo: a shape whose scroll wasn't timed in one of the walks has no stutter to be held against
+            fun untimed(s: Shot) = s.timing?.timed != true
+            var hushedNow = false; var hushedThen = false
             val strangers = LinkedHashSet<String>(); val absent = LinkedHashSet<String>()
             fun called(f: Finding) = f.label.substringBefore(": ")
             for (f in now.findings) {
@@ -254,6 +259,7 @@ object Riscontro {
                     was != null -> Standing.STILL
                     old == null -> Standing.OPEN
                     unread(f, readThen) -> { strangers += called(f); Standing.OPEN }
+                    f.kind == Kind.STUTTER && untimed(old) -> { hushedNow = true; Standing.OPEN }
                     now.hung == null && f.page > 0 && !deep(old) -> { unsureNow++; Standing.OPEN }
                     else -> Standing.NEW
                 }
@@ -261,6 +267,7 @@ object Riscontro {
                 spots += s to Spot(shape, f, was, r?.why, r?.judged, worse)
             }
             if (unsureNow > 0) left += "${shape.title}, lower down: not read to the end last time"
+            if (hushedNow) left += "${shape.title}, scrolling: not timed last time"
             if (strangers.isNotEmpty()) left += "${shape.title}: ${strangers.joinToString(", ")} not read last time"
             if (old == null) continue
             // Gone, unless it had been set aside (a false alarm that stops is no repair) or may only be unread
@@ -270,10 +277,12 @@ object Riscontro {
             for (f in old.findings) {
                 if (f in kept || hushed[f]?.quiet == true) continue
                 if (unread(f, readNow)) { absent += called(f); continue }
+                if (f.kind == Kind.STUTTER && untimed(now)) { hushedThen = true; continue }
                 if (now.hung == null && f.page > 0 && !deep(now)) { unsureThen++; continue }
                 spots += Standing.GONE to Spot(shape, null, f)
             }
             if (absent.isNotEmpty()) left += "${shape.title}: ${absent.joinToString(", ")} not read this time, so what was found there can't be called gone"
+            if (hushedThen) left += "${shape.title}, scrolling: not timed this time, so its stutter can't be called gone"
             if (unsureThen > 0) left += "${shape.title}, lower down: not read to the end this time, so $unsureThen found there before can't be called gone"
         }
         val entries = spots.groupBy { (s, p) -> val f = (p.now ?: p.was)!!; Triple(s, f.kind, f.key) }.map { (k, list) ->

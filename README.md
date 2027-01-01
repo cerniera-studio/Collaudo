@@ -24,6 +24,14 @@ The checks are plain Kotlin (`Rules.kt`) with tests run on every build.
 
 At rest a shape shows only its first screenful. So once a shape is taken at rest, Collaudo scrolls every list in it (up to six, those that scroll down first) to its end, a screenful at a time, and runs the four checks on each screenful. After each scroll, the row cut by the list's top edge is brought fully into view first, so no row falls between two screenfuls. A fault already found in the shape isn't counted again lower down; a screenful with something new keeps its own picture. Then the list goes back to the top before the next shape is asked for. The pill says "Hold still: reading to the end" meanwhile. Turning the phone or leaving the app stops the reading, says so, and that shape isn't handed to Officina as clean. A list is read for at most 24 screenfuls. Switch it off under Workshop › Read every list to the end. The plain parts are in `Fondo.kt`, tested on every build; the emulator test walks a long page (`FixtureLong`) with two faults far down.
 
+## How it moves (Singhiozzo)
+
+Last in each shape, the app scrolls its own lists (the two largest) down and back at the pace of a brisk flick, and times every frame it draws. Its lateness is added up: more than 10 ms for each second of movement flags the shape as **Stutters** (red). It must stutter twice running, and the better of the two counts, so an interruption from elsewhere on the phone is no fault. A fold or turn that took the app more than 400 ms to draw again is said on a line of its own, **Slow into this shape**, and flags nothing. Frame counts stay folded under The numbers.
+
+Android lets no app see another's frames, so each app times itself: the Kit's `SinghiozzoProvider`, in debug builds only (the ones Officina installs; Google Play's never carry it), answering Collaudo alone by its signing certificate. The glide is the app's too, so nothing on the page is pressed or dragged. An app on an older Kit says **Not timed**. Switch it off under Workshop › Time every scroll. What the frames mean is plain Kotlin (`Singhiozzo.kt`), tested on every build; the emulator test (`tools/hiccup.sh`) walks the long page smooth and with a hiccup in it.
+
+Not timed: lists that draw their own scrolling, live wallpapers, overlays such as Fold Taskbar's bar, and anything drawn on a surface of its own (video). Officina's builds run a little slower than a Play build would.
+
 ## Against the last walk (Riscontro)
 
 A walk opens on what changed since the last walk of the same app on an older build (or, if there is none, the walk before), shape by shape: **new**, **gone**, **still there**. A fault is counted once, however many shapes it is in. A shape not walked both times is left out, and so is anything lower down a list that wasn't read to its end both times; the walk says so. A view with no id is known by its class and words, then by its place, so a clock or a reworded button isn't one gone and one new.

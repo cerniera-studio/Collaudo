@@ -39,7 +39,7 @@ open() { # extras
   adb shell run-as $PKG rm -f files/layout.json files/riscontro.json
   adb shell am force-stop $PKG
   adb shell am start -W -n $PKG/.MainActivity "$@" >/dev/null
-  sleep 6
+  sleep 9
 }
 
 for s in "cover-upright 823x1920 320 0 0 counts,first-finding,frame -" "cover-turned 823x1920 320 1 1 counts,first-finding,frame -" \

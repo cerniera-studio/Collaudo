@@ -49,6 +49,8 @@ data class Shot(
     val lower: Lower? = null,
     /** Cornice: the widgets met in this shape, on the page of each picture; null in a walk of an app. */
     val hung: List<Hung>? = null,
+    /** Singhiozzo: how the shape moved, or null when it wasn't asked (an older walk, or switched off). */
+    val timing: Timing? = null,
 ) {
     fun picture(page: Int) = if (page == 0) picture else pages.firstOrNull { it.n == page }?.picture
     fun places(page: Int) = if (page == 0) places else pages.firstOrNull { it.n == page }?.places.orEmpty()
@@ -130,6 +132,14 @@ object Runs {
     private fun places(m: Map<String, Box>) = JSONObject().apply { m.forEach { (k, b) -> put(k, box(b)) } }
     private fun places(p: JSONObject?) = p?.let { o -> o.keys().asSequence().associateWith { box(o.getJSONArray(it)) } }.orEmpty()
 
+    private fun timing(t: Timing) = JSONObject().put("why", t.why ?: "").put("turn", t.turn ?: -1).put("glides", JSONArray().apply {
+        t.glides.forEach { g -> put(JSONObject().put("box", box(g.box)).put("sideways", g.sideways).put("frames", g.frames).put("late", g.late)
+            .put("worst", g.worst.toDouble()).put("hitch", g.hitch.toDouble()).put("hz", g.hz).put("deep", g.deep)) }
+    })
+    private fun timing(o: JSONObject) = Timing(o.getJSONArray("glides").let { a -> (0 until a.length()).map { i -> a.getJSONObject(i).let { g ->
+        Glide(box(g.getJSONArray("box")), g.optBoolean("sideways"), g.getInt("frames"), g.getInt("late"), g.getDouble("worst").toFloat(), g.getDouble("hitch").toFloat(), g.optInt("hz"), g.optInt("deep", 1))
+    } } }, o.optInt("turn", -1).takeIf { it >= 0 }, o.optString("why").ifBlank { null })
+
     fun write(r: Run): JSONObject = JSONObject()
         .put("id", r.id).put("package", r.pkg).put("title", r.title).put("version", r.version).put("versionName", r.versionName ?: "").put("by", r.by)
         .put("builds", JSONObject().apply { r.builds.forEach { (k, v) -> put(k, v) } })
@@ -147,7 +157,8 @@ object Runs {
                         s.pages.forEach { p -> put(JSONObject().put("n", p.n).put("picture", p.picture ?: "").put("list", p.list).put("places", places(p.places))) }
                     })
                     .apply { s.lower?.let { l -> put("lower", JSONObject().put("screens", l.screens).put("lists", l.lists).put("stopped", l.stopped ?: "").put("interrupted", l.interrupted)) } }
-                    .apply { s.hung?.let { l -> put("hung", JSONArray().apply { l.forEach { h -> put(JSONObject().put("key", h.key).put("title", h.title).put("box", box(h.box)).put("page", h.page).put("why", h.why ?: "")) } }) } })
+                    .apply { s.hung?.let { l -> put("hung", JSONArray().apply { l.forEach { h -> put(JSONObject().put("key", h.key).put("title", h.title).put("box", box(h.box)).put("page", h.page).put("why", h.why ?: "")) } }) } }
+                    .apply { s.timing?.let { t -> put("timing", timing(t)) } })
             }
         })
 
@@ -169,7 +180,8 @@ object Runs {
                 val lower = s.optJSONObject("lower")?.let { l -> Lower(l.getInt("screens"), l.getInt("lists"), l.optString("stopped").ifBlank { null }, l.optBoolean("interrupted")) }
                 Shot(shape, s.optString("picture").ifBlank { null }, s.getInt("w"), s.getInt("h"), s.getDouble("density").toFloat(), fs,
                     places(s.optJSONObject("places")), s.optString("note").ifBlank { null }, pages, lower,
-                    s.optJSONArray("hung")?.let { h -> (0 until h.length()).map { j -> h.getJSONObject(j).let { Hung(it.getString("key"), it.getString("title"), box(it.getJSONArray("box")), it.optInt("page"), it.optString("why").ifBlank { null }) } } })
+                    s.optJSONArray("hung")?.let { h -> (0 until h.length()).map { j -> h.getJSONObject(j).let { Hung(it.getString("key"), it.getString("title"), box(it.getJSONArray("box")), it.optInt("page"), it.optString("why").ifBlank { null }) } } },
+                    s.optJSONObject("timing")?.let { timing(it) })
             }
         }
         val missed = o.optJSONObject("missed")?.let { m -> m.keys().asSequence().mapNotNull { k -> Shape.byKey(k)?.let { it to m.getString(k) } }.toMap() }.orEmpty()

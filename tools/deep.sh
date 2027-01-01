@@ -26,10 +26,10 @@ adb shell run-as $PKG rm -f files/fondo-trace.txt
 
 shape 823x1920 320 0
 adb shell am start -n $PKG/.MainActivity --es walk fixture-long
-sleep 30; shot deep-cover-upright
-turn 1; sleep 30; shot deep-cover-turned
-shape 1503x1568 280 0; sleep 32; shot deep-main-upright
-turn 1; sleep 32; shot deep-main-turned
+took cover-upright 90; shot deep-cover-upright
+turn 1; took cover-turned 90; shot deep-cover-turned
+shape 1503x1568 280 0; took main-upright 90; shot deep-main-upright
+turn 1; took main-turned 90; shot deep-main-turned
 sleep 8; shot deep-ended
 
 json=$(latest) || json=""
@@ -51,7 +51,8 @@ for k in ["cover-upright", "cover-turned", "main-upright", "main-turned"]:
     if s is None:
         print(f"::error::{k}: the long page wasn't walked"); continue
     low = s.get("lower")
-    fs = s["findings"]
+    # Its frames are another check's (hiccup.sh): this emulator, with no graphics chip, is slow at all of them
+    fs = [f for f in s["findings"] if f["kind"] != "STUTTER"]
     found = "; ".join(f'{f["kind"]} {f["label"][:30]!r} on screenful {f.get("page", 0) + 1}' for f in fs) or "nothing"
     bad = []
     if not low: bad.append("the lists weren't read lower down")
