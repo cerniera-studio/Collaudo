@@ -25,6 +25,7 @@ say() { echo "$1" | tee -a cornice.txt; }
 took() { # SHAPE
   for i in $(seq 1 300); do
     timeout 15 adb shell run-as $PKG cat files/fondo-trace.txt 2>/dev/null | grep -q "^$1: taken" && return 0
+    [ $((i % 10)) = 0 ] && steady
     sleep 1
   done
   say "::warning::Cornice: $1 wasn't taken within 300 s"

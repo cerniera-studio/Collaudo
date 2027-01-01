@@ -539,8 +539,9 @@ class Probe : AccessibilityService(), Hinge.Listener {
                 done(bmp, if (bmp == null) "No picture: it couldn't be read" else null)
             }
             override fun onFailure(code: Int) {
-                // Android allows about one picture a second
-                if (code == AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT && attempt < 3) { main.postDelayed({ picture(displayId, attempt + 1, done) }, 1100); return }
+                // Android allows about one picture a second; and for a moment after a fold it can have no screen to take one of
+                if (attempt < 3 && (code == AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT || code == AccessibilityService.ERROR_TAKE_SCREENSHOT_INVALID_DISPLAY ||
+                    code == AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERNAL_ERROR)) { main.postDelayed({ picture(displayId, attempt + 1, done) }, 1100); return }
                 // A screen the app keeps private (FLAG_SECURE) comes back black rather than failing
                 done(null, "No picture: Android refused it (code $code)")
             }
