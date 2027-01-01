@@ -46,6 +46,8 @@ enum class Kind(val word: String, val serious: Boolean) {
     BAR("Under a bar", true),
     SMALL("Too small to tap", false),
     OVERLAP("Taps overlap", false),
+    // Singhiozzo: late frames as a list is scrolled
+    STUTTER("Stutters", true),
     // Cornice: a widget's words, as they hang on the home screen
     COLLIDE("Words collide", true),
     PAST("Past the frame", true),
@@ -58,7 +60,7 @@ enum class Kind(val word: String, val serious: Boolean) {
 /**
  * [page] is the screenful it was found on: 0 at rest, then 1, 2, … lower down a list (Fino in fondo).
  * [bad] is how bad it is, for holding one walk against another (Riscontro): for a small tap target the
- * dp it falls short by, for anything else the share of it, in percent, that is cut, covered or shared.
+ * dp it falls short by, for a stutter the ms of lateness a second, for anything else the share of it, in percent, that is cut, covered or shared.
  * NaN in walks kept from before it was measured.
  */
 data class Finding(val kind: Kind, val key: String, val label: String, val box: Box, val detail: String, val page: Int = 0, val bad: Float = Float.NaN)

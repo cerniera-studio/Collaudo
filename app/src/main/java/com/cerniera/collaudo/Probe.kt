@@ -61,6 +61,8 @@ class Probe : AccessibilityService(), Hinge.Listener {
         const val STALE_TRIES = 6
         /** The longest wait for the main screen's taskbar to leave the cover. If it is still there then, it belongs there. */
         const val BAR_WAIT_MS = 20_000L
+        /** Singhiozzo: the app is left quite alone for this long before its frames are timed. */
+        const val HUSH_MS = 500L
         /** The longest side of a kept picture, in px. */
         const val PICTURE_PX = 1440
 
@@ -80,6 +82,8 @@ class Probe : AccessibilityService(), Hinge.Listener {
         var barStays = false
         /** Cornice: a walk of the home screens, not of an app. */
         var home: HomeWalk? = null
+        /** Singhiozzo: the timer in the app under test, or null when frames aren't timed. */
+        var metronome: Metronome? = null
     }
 
     internal val main = Handler(Looper.getMainLooper())
@@ -99,6 +103,11 @@ class Probe : AccessibilityService(), Hinge.Listener {
     private var reading = false
     /** When the app under test last reported a list scrolling. */
     private var scrolledAt = 0L
+    /** Singhiozzo: the app is timing its frames, so nothing may be asked of it: every question is answered on the thread being timed. */
+    private var timing = false
+    /** When the shape before this one was last seen, or 0 in the first shape: the fold or turn came after it. */
+    private var turnFrom = 0L
+    private var steppedAt = 0L
     /** One shape to take again when the pill is tapped. */
     private var again = false
 
@@ -143,7 +152,8 @@ class Probe : AccessibilityService(), Hinge.Listener {
         walk = Walk(pkg, title, asBuild ?: info?.longVersionCode ?: 0L, info?.versionName)
         listen(true)
         hinge = Hinge(this, this).also { it.start() }
-        shape = null; quietSince = SystemClock.uptimeMillis(); capturing = false; reading = false; again = false
+        shape = null; quietSince = SystemClock.uptimeMillis(); capturing = false; reading = false; again = false; timing = false; turnFrom = 0L; steppedAt = 0L
+        if (timeFrames(this)) Metronome(this, pkg).let { m -> walk?.metronome = m; io.execute { m.arm() } }
         pill = Pill(this, title, onTap = { again = true; shapeAt = 0L }, onHold = { end(save = true) }).also { it.show() }
         main.post(ticker)
     }
@@ -162,7 +172,7 @@ class Probe : AccessibilityService(), Hinge.Listener {
         walk = w
         listen(true)
         hinge = Hinge(this, this).also { it.start() }
-        shape = null; quietSince = SystemClock.uptimeMillis(); capturing = false; reading = false; again = false
+        shape = null; quietSince = SystemClock.uptimeMillis(); capturing = false; reading = false; again = false; timing = false; turnFrom = 0L; steppedAt = 0L
         pill = Pill(this, Hang.TITLE, onTap = { w.home?.tapped() }, onHold = { end(save = true) }, says = "Collaudo. Tap when a screen’s widgets are all read, hold to finish").also { it.show() }
         main.post(ticker)
     }
@@ -184,7 +194,9 @@ class Probe : AccessibilityService(), Hinge.Listener {
     private fun step(w: Walk) {
         val now = SystemClock.uptimeMillis()
         val s = currentShape()
-        if (s != shape) { shape = s; shapeAt = now; quietSince = now; barSince = 0L }
+        if (s != shape) { turnFrom = if (shape == null) 0L else steppedAt; shape = s; shapeAt = now; quietSince = now; barSince = 0L }
+        steppedAt = now
+        if (timing) return
         w.home?.let { if (now - w.lastNew > IDLE_MS) end(save = true) else it.step(s, now); return }
         val front = inFront(w.pkg)
         pill?.update(w.shots.keys, s, front, missing(w), reading)
@@ -246,6 +258,8 @@ class Probe : AccessibilityService(), Hinge.Listener {
     private fun capture(w: Walk, s: Shape) {
         capturing = true
         trace(s, "taking the shape at rest")
+        // The app has settled in the new shape: whatever it drew to get here, it drew before now
+        val turnedTo = SystemClock.uptimeMillis()
         // The pill steps out of the picture
         pill?.hide()
         main.postDelayed({
@@ -271,10 +285,10 @@ class Probe : AccessibilityService(), Hinge.Listener {
                         pill?.show()
                         val lists = Fondo.order(read.lists)
                         when {
-                            !toTheEnd(this) -> taken(w, s, shot)
+                            !toTheEnd(this) -> time(w, s, shot, turnedTo)
                             // Nothing here scrolls, so at rest is all there is: read to the end, for Riscontro
-                            lists.isEmpty() -> taken(w, s, shot.copy(lower = Lower(1, 0)))
-                            else -> lower(Reading(w, s, shot, read.nodes, ArrayDeque(lists), read.handles))
+                            lists.isEmpty() -> time(w, s, shot.copy(lower = Lower(1, 0)), turnedTo)
+                            else -> lower(Reading(w, s, shot, read.nodes, ArrayDeque(lists), read.handles, turnedTo))
                         }
                     }
                 }
@@ -293,10 +307,53 @@ class Probe : AccessibilityService(), Hinge.Listener {
         if (missing(w).isEmpty() && !ending) end(save = true)
     }
 
+    // ---- Singhiozzo: its frames timed ----------------------------------------------------------
+
+    /**
+     * The last thing done in a shape: the app glides its own lists and times the frames (the Kit), while Collaudo
+     * keeps quite still. A glide that stutters is made again, and the better of the two counts. [turnedTo]: when
+     * the app had settled in this shape.
+     */
+    private fun time(w: Walk, s: Shape, shot: Shot, turnedTo: Long) {
+        val m = w.metronome ?: return taken(w, s, shot)
+        if (walk !== w) return
+        fun done(t: Timing) {
+            t.glides.forEach { trace(s, "glided ${it.box}: ${Singhiozzo.words(it)}, ${it.hitch} ms a second at ${it.hz} Hz") }
+            trace(s, "timed: ${t.glides.size} lists, turn ${t.turn}, ${t.why ?: "nothing in the way"}")
+            val found = Singhiozzo.findings(t)
+            taken(w, s, shot.copy(timing = t, findings = shot.findings + found, places = shot.places + found.associate { it.key to it.box }))
+        }
+        if (!m.there) return done(Timing(emptyList(), why = "Not timed: this build of ${w.title} is on a Kit from before Singhiozzo"))
+        if (shot.lower?.interrupted == true || currentShape() != s) return done(Timing(emptyList(), why = "Not timed: the phone changed shape, or ${w.title} left the front"))
+        val from = turnFrom
+        timing = true; reading = true
+        pill?.show()
+        pill?.update(w.shots.keys, s, true, missing(w), reading = true, timing = true)
+        // Nor may the app be made to report each scroll to Collaudo
+        listen(false)
+        main.postDelayed({
+            io.execute {
+                val turn = m.turn(from, turnedTo)
+                val first = m.glide()
+                val glides = if (first != null && first.any { it.stutters }) Singhiozzo.better(first, m.glide() ?: first) else first
+                main.post {
+                    timing = false
+                    if (walk !== w) return@post
+                    listen(true); quietSince = SystemClock.uptimeMillis()
+                    done(when {
+                        currentShape() != s -> Timing(emptyList(), turn, "Not timed: the phone changed shape")
+                        glides == null -> Timing(emptyList(), turn, "Not timed: ${w.title} didn’t finish its scroll")
+                        else -> Timing(glides, turn)
+                    })
+                }
+            }
+        }, HUSH_MS)
+    }
+
     // ---- Fino in fondo: every list to the end ------------------------------------------------
 
     /** One shape being read lower down. */
-    private inner class Reading(val w: Walk, val s: Shape, val rest: Shot, val restNodes: List<Node>, val queue: ArrayDeque<Fondo.Scroller>, val handles: Map<String, AccessibilityNodeInfo>) {
+    private inner class Reading(val w: Walk, val s: Shape, val rest: Shot, val restNodes: List<Node>, val queue: ArrayDeque<Fondo.Scroller>, val handles: Map<String, AccessibilityNodeInfo>, val turnedTo: Long) {
         val seen = HashSet<String>().also { Fondo.remember(rest.findings, it) }
         val found = ArrayList(rest.findings)
         val pages = ArrayList<Page>()
@@ -359,7 +416,7 @@ class Probe : AccessibilityService(), Hinge.Listener {
         }
         if (list == null || handle == null || d.interrupted) {
             val shot = d.rest.copy(findings = d.found, pages = d.pages, lower = Lower(d.screens, d.lists, d.stopped, d.interrupted))
-            return taken(d.w, d.s, shot)
+            return time(d.w, d.s, shot, d.turnedTo)
         }
         d.lists++
         trace(d, "list ${list.key} at ${list.box}, ${Fondo.inView(d.restNodes, list.box).size} views at rest")
@@ -633,7 +690,8 @@ class Probe : AccessibilityService(), Hinge.Listener {
         val w = walk ?: return
         // What was read of the home screen in this shape is kept, though more of it was still to come
         w.home?.let { if (!ending) { ending = true; try { it.keep() } finally { ending = false }; if (walk == null) return } }
-        walk = null
+        walk = null; timing = false
+        w.metronome?.let { m -> io.execute { m.stop() } }
         main.removeCallbacks(ticker)
         hinge?.stop(); val hadHinge = hinge?.present == true; hinge = null
         pill?.remove(); pill = null

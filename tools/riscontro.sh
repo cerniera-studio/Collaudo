@@ -9,13 +9,6 @@ source tools/emu.sh
 # Each shape is held until Collaudo says it has taken it (files/fondo-trace.txt), not for a set time: after
 # the main screen the emulator's launcher can take 15 s or more to clear its taskbar off the cover, and
 # Collaudo rightly waits for that (builds 51 and 53 read First and Second as under it, 20 to 22 Dec)
-took() { # SHAPE
-  for i in $(seq 1 45); do
-    timeout 15 adb shell run-as $PKG cat files/fondo-trace.txt 2>/dev/null | grep -q "^$1: taken" && return 0
-    sleep 1
-  done
-  echo "::warning::Riscontro: $1 wasn't taken within 45 s"
-}
 round() { # EDITION BUILD
   adb shell run-as $PKG rm -f files/fondo-trace.txt
   shape 823x1920 320 0

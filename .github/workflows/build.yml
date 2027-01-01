@@ -84,7 +84,7 @@ jobs:
   emulator-test:
     needs: build
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
 
@@ -117,6 +117,7 @@ jobs:
             walk.txt
             shapes.txt
             deep.txt
+            hiccup.txt
             riscontro.txt
             windows.txt
             pictures.txt
@@ -134,6 +135,7 @@ jobs:
             walk.txt
             shapes.txt
             deep.txt
+            hiccup.txt
             riscontro.txt
             windows.txt
             app-log.txt

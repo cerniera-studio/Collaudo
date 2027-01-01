@@ -29,4 +29,12 @@ layout() {
   done
   return 1
 }
+# took SHAPE [SECONDS]: waits until Collaudo says it has taken the shape (files/fondo-trace.txt)
+took() {
+  for i in $(seq 1 "${2:-60}"); do
+    timeout 15 adb shell run-as $PKG cat files/fondo-trace.txt 2>/dev/null | grep -q "^$1: taken" && return 0
+    sleep 1
+  done
+  echo "::warning::$1 wasn't taken within ${2:-60} s"
+}
 crashed() { adb logcat -d | grep -A2 "FATAL EXCEPTION" | grep -q "Process: $PKG"; }

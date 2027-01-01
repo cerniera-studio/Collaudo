@@ -21,6 +21,9 @@ import java.io.File
  * screenful in every shape (words in a box too short for them, and a tap target too small at the
  * very end). At rest nothing is wrong; read to the end, both must be found, no clean row flagged,
  * and the list must be back at the top afterwards (files/fixture-scroll.txt).
+ *
+ * With `--ez hiccup true` it also hesitates as it scrolls, for Singhiozzo to catch: about one frame in
+ * ten held up for a tenth of a second.
  */
 class FixtureLong : Activity() {
     override fun onCreate(saved: Bundle?) {
@@ -53,8 +56,9 @@ class FixtureLong : Activity() {
         val scroll = ScrollView(this).apply {
             setBackgroundColor(Kit.GROUND)
             addView(list)
+            val hiccup = intent.getBooleanExtra("hiccup", false); var steps = 0
             // Where the list stands, for the test: it must be back at the top when the walk ends
-            setOnScrollChangeListener { _, _, y, _, _ -> runCatching { File(filesDir, "fixture-scroll.txt").writeText(y.toString()) } }
+            setOnScrollChangeListener { _, _, y, _, _ -> if (hiccup && ++steps % 10 == 0) Thread.sleep(100); runCatching { File(filesDir, "fixture-scroll.txt").writeText(y.toString()) } }
         }
         // Kept off the bars by the frame around the list (the list itself has no padding to clip at)
         val root = FrameLayout(this).apply {

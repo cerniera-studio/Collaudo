@@ -32,6 +32,14 @@ Things the emulator can't show, checked by hand on the Galaxy Z Fold 8 Ultra.
 - [x] Turning the phone mid-read stops reading, says so, and the shape isn't counted clean for Officina
 - [ ] Switching off "Read every list to the end" in the Workshop gives the old walk, at rest only
 
+## How it moves (Singhiozzo)
+
+- [ ] Walk an app that has the new Kit: after its lists are read, the pill says "Hold still: timing its scroll", the page glides down and back by itself, and ends where it began
+- [ ] An app that feels smooth under your thumb says "Scrolls smoothly" in every shape; one you know catches is flagged
+- [ ] The numbers give a believable rate (up to 120 Hz) on both screens
+- [ ] A fold that visibly pauses says "Slow into this shape"; an ordinary one says nothing
+- [ ] An app not yet on the new Kit says "Not timed" and is walked as before
+
 ## Against the last walk (Riscontro)
 
 - [x] Walking an app again after a new build opens on what changed, and the counts match what you see in the two builds

@@ -81,6 +81,7 @@ class MainActivity : Activity() {
             "While it walks" to "During a walk the screen holds only the app's name, one instruction and a line of five steps, low on the glass. It steps out of every picture. The findings wait until the walk ends.",
             "The numbers" to "Each frame shows only its outlines. Sizes, boxes and densities stay folded under The numbers until you open them.",
             "To the end" to "Once a shape is taken at rest, every list in it is scrolled to its end a screenful at a time, and each screenful is checked, so rows lower down are never missed. Hold still while the pill says so; the list goes back to the top before the next shape. A screenful with something new keeps its picture; choose its fault to see it. It can be switched off in the Workshop.",
+            "How it moves" to "Last in each shape, the app scrolls its own lists down and back at the pace of a brisk flick, and times every frame it draws. A shape that stutters is flagged, but only if it stutters twice running, so a hiccup from elsewhere on the phone is no fault. A slow fold or turn into the shape is said on a line of its own and flags nothing. Android lets no app time another, so each does it for itself and tells Collaudo alone; one not yet on this Kit says Not timed.",
             "Your home screens" to "The first row walks the widgets themselves: every Cerniera widget where it hangs on your home screens, cover and main, upright and turned, with your own music, diary and weather in it. Collaudo turns the pages where the launcher lets it, and otherwise asks for a swipe; the cards of a stack are read as they come round. When a screen has no more to show, tap the pill. Each widget says where its own words landed, and tells Collaudo alone. Red: words that collide, run past the frame, or break off inside a word. Champagne: a long title that ends early on a whole word, as it is meant to.",
             "What it checks" to "Cut off: a view past its window or the screen, drawn smaller than it was laid out, or text whose end isn't on screen. Under a bar: words or a tap target more than a third under a system bar. Too small to tap: under 48 dp, unless a larger tap target around it catches the near miss. Taps overlap: two tap targets sharing a quarter of the smaller.",
         )
@@ -184,7 +185,7 @@ class MainActivity : Activity() {
                 startActivity(Intent(this, Fixture::class.java).putExtra("edition", i.getIntExtra("edition", 1)))
             }
             else if (what == "fixture-home") { p.beginHome(stand = packageName); startActivity(Intent(this, FixtureHome::class.java)) }
-            else if (what == "fixture-long") { p.begin(packageName); startActivity(Intent(this, FixtureLong::class.java)) }
+            else if (what == "fixture-long") { p.begin(packageName); startActivity(Intent(this, FixtureLong::class.java).putExtra("hiccup", i.getBooleanExtra("hiccup", false))) }
             else walk(what)
         }
     }
@@ -309,6 +310,8 @@ class MainActivity : Activity() {
                 Toggle(this@MainActivity, Handoff.enabled(this@MainActivity)) { Handoff.setEnabled(this@MainActivity, it) }))
             row(Row(this@MainActivity, "Read every list to the end", "In each shape, scrolls every list a screenful at a time and checks each one, not only what shows at rest",
                 Toggle(this@MainActivity, toTheEnd(this@MainActivity)) { setToTheEnd(this@MainActivity, it) }))
+            row(Row(this@MainActivity, "Time every scroll", "In each shape, the app scrolls its lists and times its own frames, and a shape that stutters is flagged",
+                Toggle(this@MainActivity, timeFrames(this@MainActivity)) { setTimeFrames(this@MainActivity, it) }))
             row(Row(this@MainActivity, "Set aside", if (judged.isEmpty()) "Nothing yet. Hold a finding in a walk to set it aside" else "${judged.size} finding${if (judged.size == 1) "" else "s"} in ${judged.map { it.pkg }.distinct().size.let { if (it == 1) "1 app" else "$it apps" }}", endValue("Open  ›", Kit.CHAMPAGNE)) { showAside() })
             row(Row(this@MainActivity, "Accessibility service", if (probe == null) "Off" else "On; it reads only during a walk", endValue("Open  ›", Kit.CHAMPAGNE)) {
                 runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
@@ -601,6 +604,7 @@ class MainActivity : Activity() {
         if (spot != null && spot.now == null && (spot.was?.page ?: 0) > 0) out += "Clean lower down this time, so no picture was kept of it: this build shows the shape at rest." to Kit.MUTED
         if (spot != null && spot.was == null && (spot.now?.page ?: 0) > 0 && c.then?.shot(s) != null) out += "Clean lower down last time, so no picture was kept of it: the build before shows the shape at rest." to Kit.MUTED
         lowerLine(shot)?.let { out += it to if (shot.lower?.interrupted == true) Kit.WARN else Kit.MUTED }
+        shot.timing?.let { t -> Singhiozzo.lines(t).forEach { (w, asks) -> out += w to if (asks) Kit.WARN else Kit.MUTED } }
         shot.note?.let { out += it to Kit.WARN }
         return out
     }
@@ -677,6 +681,7 @@ class MainActivity : Activity() {
             val lines = buildString {
                 append("${pick.shape.title}: ${dp(pick.screenW)} × ${dp(pick.screenH)} dp at ${"%.2f".format(Locale.UK, d)}× (${pick.screenW} × ${pick.screenH} px)\n")
                 pick.lower?.let { append("Read ${it.screens} screenful${if (it.screens == 1) "" else "s"} in ${it.lists} list${if (it.lists == 1) "" else "s"}\n") }
+                pick.timing?.let { append(Singhiozzo.numbers(it)).append('\n') }
                 pick.hung?.forEach { h -> append("\n${h.title}: ${dp(h.box.w)} × ${dp(h.box.h)} dp at ${dp(h.box.l)}, ${dp(h.box.t)}${if (h.page > 0) ", page ${h.page + 1}" else ""}") }
                 if (!pick.hung.isNullOrEmpty()) append("\n")
                 pick.findings.forEach { f -> append("\n${c.standing(pick.shape, f).word}. ${f.kind.word}: ${f.label}${if (f.page > 0) " (${if (pick.hung != null) "page" else "screenful"} ${f.page + 1})" else ""}\n  ${dp(f.box.l)}, ${dp(f.box.t)} to ${dp(f.box.r)}, ${dp(f.box.b)} dp · ${f.key}\n") }
@@ -912,7 +917,9 @@ class MainActivity : Activity() {
                 shot.findings.isEmpty() -> "${if (shot.hung?.none { it.spoke } == true) "nothing read" else "clean"}${shot.note?.let { " ($it)" } ?: ""}${lowerWords(shot)}"
                 s in c.cleanButAside -> "clean, ${c.cleanButAside[s]} set aside${lowerWords(shot)}"
                 else -> "${shot.findings.count { c.standing(s, it).asks }} to look at${lowerWords(shot)}"
-            }).append('\n')
+            })
+            shot?.timing?.let { t -> Singhiozzo.lines(t).forEach { (w, _) -> append("; ").append(w.replaceFirstChar { it.lowercase() }) } }
+            append('\n')
         }
     }
 
