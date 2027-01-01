@@ -963,11 +963,13 @@ class MainActivity : Activity() {
     private fun record(root: View, parts: Map<String, View?>, wide: Boolean) {
         val write = object : ViewTreeObserver.OnGlobalLayoutListener, Runnable {
             // Again once a sheet has finished rising: its rise moves it without a new layout
-            override fun run() = write()
+            // (and once more well after it: on a slow emulator the rise itself came after the first look, build 101)
+            override fun run() { write(); if (!twice) { twice = true; root.postDelayed(this, 2500) } }
+            private var twice = false
             override fun onGlobalLayout() {
                 // A layout that has been drawn over stops recording (the window's observer outlives it)
                 if (!root.isAttachedToWindow) { content.viewTreeObserver.removeOnGlobalLayoutListener(this); return }
-                root.removeCallbacks(this); root.postDelayed(this, 900)
+                root.removeCallbacks(this); twice = false; root.postDelayed(this, 900)
                 write()
             }
             fun write() {
